@@ -3,7 +3,7 @@ package com.example.iptvplayer
 import android.content.Context
 import java.io.File
 
-/** Ayarlar (OpenSubtitles bilgileri, son kullanılan liste adresi). */
+/** Ayarlar, favoriler, son izlenenler ve kaldığı yer bilgileri. */
 class Prefs(ctx: Context) {
     private val sp = ctx.getSharedPreferences("iptv", Context.MODE_PRIVATE)
 
@@ -22,6 +22,29 @@ class Prefs(ctx: Context) {
     var playlistUrl: String
         get() = sp.getString("playlistUrl", "") ?: ""
         set(v) { sp.edit().putString("playlistUrl", v.trim()).apply() }
+
+    var favorites: Set<String>
+        get() = HashSet(sp.getStringSet("fav", emptySet()) ?: emptySet())
+        set(v) { sp.edit().putStringSet("fav", HashSet(v)).apply() }
+
+    var recents: List<String>
+        get() = (sp.getString("recents", "") ?: "").split("\n").filter { it.isNotBlank() }
+        set(v) { sp.edit().putString("recents", v.joinToString("\n")).apply() }
+
+    /** "ta" = TürkçeAltyazı, "os" = OpenSubtitles */
+    var subSource: String
+        get() = sp.getString("subSource", "ta") ?: "ta"
+        set(v) { sp.edit().putString("subSource", v).apply() }
+
+    var subtitleSize: Float
+        get() = sp.getFloat("subSize", 0.0533f)
+        set(v) { sp.edit().putFloat("subSize", v).apply() }
+
+    fun savePosition(url: String, ms: Long) {
+        sp.edit().putLong("pos_" + url.hashCode(), ms).apply()
+    }
+
+    fun position(url: String): Long = sp.getLong("pos_" + url.hashCode(), 0L)
 }
 
 /** M3U içeriğini cihazda saklar; uygulama açılınca liste hemen gelir. */
