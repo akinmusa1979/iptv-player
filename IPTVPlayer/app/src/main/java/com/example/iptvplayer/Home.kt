@@ -1,0 +1,171 @@
+package com.example.iptvplayer
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+
+@Composable
+fun TopBar(onFav: () -> Unit, onSettings: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("IPTV ", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 26.sp)
+        Text("Oynatıcı", color = Ui.accent, fontWeight = FontWeight.Bold, fontSize = 26.sp)
+        Spacer(Modifier.weight(1f))
+        IconButton(onClick = onFav) { Text("\u2661", fontSize = 26.sp, color = Color.White) }
+        IconButton(onClick = onSettings) { Text("\u2699", fontSize = 24.sp, color = Color.White) }
+    }
+}
+
+@Composable
+fun SectionHeader(emoji: String, title: String, onAll: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(emoji, fontSize = 20.sp)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f)
+        )
+        if (onAll != null) {
+            Text("Tümü", color = Ui.accent, modifier = Modifier.clickable(onClick = onAll))
+        }
+    }
+}
+
+@Composable
+fun PosterCard(title: String, logo: String?, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(modifier.clickable(onClick = onClick)) {
+        AsyncImage(
+            model = logo,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Ui.card)
+        )
+        Text(
+            title,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(top = 6.dp)
+        )
+    }
+}
+
+@Composable
+fun ChannelCard(ch: Channel, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .width(150.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Ui.card)
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        AsyncImage(
+            model = ch.logo,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.height(72.dp).fillMaxWidth()
+        )
+        Text(
+            ch.name,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+    }
+}
+
+@Composable
+fun HomeScreen(
+    lib: Library,
+    recents: List<String>,
+    onPlay: (Channel, List<Channel>) -> Unit,
+    onOpenShow: (Show) -> Unit,
+    onTab: (Int) -> Unit
+) {
+    val recentLive = remember(lib, recents) {
+        recents.mapNotNull { lib.byUrl[it] }.filter { it.type == ContentType.LIVE }.take(15)
+    }
+    val latestMovies = remember(lib) { lib.movies.takeLast(20).reversed() }
+    val latestShows = remember(lib) { lib.shows.takeLast(20).reversed() }
+    val fallback = remember(lib) { lib.live.take(15) }
+    val channelRow = if (recentLive.isNotEmpty()) recentLive else fallback
+    val goLive = { onTab(1) }.takeIf { recentLive.isEmpty() }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        if (channelRow.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    "\uD83D\uDD58",
+                    if (recentLive.isNotEmpty()) "Son izlenen kanallar" else "Canlı kanallar",
+                    goLive
+                )
+            }
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(channelRow) { ch -> ChannelCard(ch) { onPlay(ch, channelRow) } }
+                }
+            }
+        }
+        if (latestMovies.isNotEmpty()) {
+            item { SectionHeader("\uD83C\uDFAC", "Son eklenen filmler") { onTab(2) } }
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(latestMovies) { m ->
+                        PosterCard(m.name, m.logo, Modifier.width(120.dp)) { onPlay(m, latestMovies) }
+                    }
+                }
+            }
+        }
+        if (latestShows.isNotEmpty()) {
+            item { SectionHeader("\uD83C\uDF9E", "Son eklenen diziler") { onTab(3) } }
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(latestShows) { s ->
+                        PosterCard(s.name, s.poster, Modifier.width(120.dp)) { onOpenShow(s) }
+                    }
+                }
+            }
+        }
+    }
+}

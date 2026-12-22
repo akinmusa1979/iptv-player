@@ -16,16 +16,6 @@ android {
         versionName = "1.0"
     }
 
-    // Sabit imza: her derleme aynı anahtarla imzalanır, böylece güncellemeler üstüne kurulur.
-    signingConfigs {
-        getByName("debug") {
-            storeFile = file("debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
-        }
-    }
-
     buildTypes {
         release {
             isMinifyEnabled = false

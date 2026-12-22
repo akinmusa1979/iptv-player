@@ -64,6 +64,13 @@ object SubtitleUtil {
         }
     }
 
+    /** "Dizi Adı S01E03 - Bölüm" -> "Dizi Adı" */
+    fun showName(title: String): String {
+        val m = episodeRegex.find(title) ?: return title.trim()
+        val head = title.substring(0, m.range.first).trim().trim('-', '–', ':', '|', ' ')
+        return head.ifEmpty { stripEpisode(title) }
+    }
+
     fun stripEpisode(title: String): String =
         episodeRegex.replace(title, " ").replace(Regex("""\s+"""), " ").trim()
 

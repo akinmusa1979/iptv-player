@@ -12,14 +12,30 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -34,8 +50,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface(modifier = Modifier.fillMaxSize()) { App() }
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = Ui.accent,
+                    background = Ui.bg,
+                    surface = Ui.bg
+                )
+            ) {
+                Surface(modifier = Modifier.fillMaxSize(), color = Ui.bg) { App() }
             }
         }
     }
@@ -65,15 +87,17 @@ fun App() {
     val activity = ctx as MainActivity
     val prefs = remember { Prefs(ctx) }
     val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
 
     var channels by remember { mutableStateOf<List<Channel>>(emptyList()) }
     var queue by remember { mutableStateOf<List<Channel>>(emptyList()) }
     var current by remember { mutableStateOf<Channel?>(null) }
     var favs by remember { mutableStateOf(prefs.favorites) }
     var recents by remember { mutableStateOf(prefs.recents) }
+
+    var tab by remember { mutableStateOf(0) }
+    var openShow by remember { mutableStateOf<Show?>(null) }
+    var favOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    var group by remember { mutableStateOf<String?>(null) }
 
     var subtitle by remember { mutableStateOf<Uri?>(null) }
     var subBase by remember { mutableStateOf<File?>(null) }
@@ -84,6 +108,8 @@ fun App() {
     var showSettings by remember { mutableStateOf(false) }
     var showSubs by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
+
+    val lib = remember(channels) { Library(channels) }
 
     LaunchedEffect(current) { activity.playerActive = current != null }
 
@@ -136,6 +162,7 @@ fun App() {
                 if (list.isEmpty()) error("Listede kanal bulunamadı")
                 withContext(Dispatchers.IO) { PlaylistStore.save(ctx, text) }
                 channels = list
+                openShow = null
                 showSource = false
             } catch (e: Exception) {
                 Toast.makeText(ctx, "Hata: ${e.message}", Toast.LENGTH_LONG).show()
@@ -155,8 +182,10 @@ fun App() {
 
     // Açılışta kayıtlı listeyi göster, bağlantı varsa arka planda yenile.
     LaunchedEffect(Unit) {
+        loading = true
         val cached = withContext(Dispatchers.IO) { PlaylistStore.loadCached(ctx) }
         if (cached != null) channels = withContext(Dispatchers.Default) { M3uParser.parse(cached) }
+        loading = false
         if (channels.isEmpty()) showSource = true
         val url = prefs.playlistUrl
         if (url.isNotBlank() && cached != null) {
@@ -170,6 +199,11 @@ fun App() {
             } catch (_: Exception) {
             }
         }
+    }
+
+    BackHandler(enabled = current == null && (openShow != null || favOpen)) {
+        openShow = null
+        favOpen = false
     }
 
     val playing = current
@@ -206,21 +240,103 @@ fun App() {
             )
         }
     } else {
-        ChannelListScreen(
-            channels = channels,
-            favs = favs,
-            recents = recents,
-            loading = loading,
-            query = query,
-            onQuery = { query = it },
-            group = group,
-            onGroup = { group = it },
-            listState = listState,
-            onPlay = { ch, list -> play(ch, list) },
-            onFav = { toggleFav(it) },
-            onSource = { showSource = true },
-            onSettings = { showSettings = true }
-        )
+        Scaffold(
+            containerColor = Ui.bg,
+            contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
+            topBar = {
+                TopBar(
+                    onFav = { favOpen = true; openShow = null },
+                    onSettings = { showSettings = true }
+                )
+            },
+            bottomBar = {
+                NavigationBar(containerColor = Ui.card) {
+                    val items = listOf(
+                        "\uD83C\uDFE0" to "Ana",
+                        "\uD83D\uDCFA" to "Canlı",
+                        "\uD83C\uDFAC" to "Filmler",
+                        "\uD83C\uDF9E" to "Diziler",
+                        "\uD83D\uDD0D" to "Ara"
+                    )
+                    items.forEachIndexed { i, item ->
+                        NavigationBarItem(
+                            selected = tab == i && !favOpen && openShow == null,
+                            onClick = { tab = i; openShow = null; favOpen = false },
+                            icon = { Text(item.first, fontSize = 20.sp) },
+                            label = { Text(item.second) },
+                            colors = NavigationBarItemDefaults.colors(
+                                indicatorColor = Ui.accent.copy(alpha = 0.3f)
+                            )
+                        )
+                    }
+                }
+            }
+        ) { pad ->
+            Box(Modifier.fillMaxSize().padding(pad)) {
+                val show = openShow
+                when {
+                    channels.isEmpty() -> {
+                        Column(
+                            Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text("Kanal listesi yok", style = MaterialTheme.typography.titleMedium)
+                            Button(
+                                onClick = { showSource = true },
+                                modifier = Modifier.padding(top = 12.dp)
+                            ) { Text("M3U listesi ekle") }
+                        }
+                    }
+                    favOpen -> FavoritesScreen(
+                        lib = lib,
+                        favs = favs,
+                        onBack = { favOpen = false },
+                        onPlay = { ch, list -> play(ch, list) },
+                        onFav = { toggleFav(it) }
+                    )
+                    show != null -> ShowScreen(
+                        show = show,
+                        onBack = { openShow = null },
+                        onPlay = { ch, list -> play(ch, list) }
+                    )
+                    tab == 0 -> HomeScreen(
+                        lib = lib,
+                        recents = recents,
+                        onPlay = { ch, list -> play(ch, list) },
+                        onOpenShow = { openShow = it },
+                        onTab = { tab = it }
+                    )
+                    tab == 1 -> LiveScreen(
+                        live = lib.live,
+                        favs = favs,
+                        onPlay = { ch, list -> play(ch, list) },
+                        onFav = { toggleFav(it) }
+                    )
+                    tab == 2 -> MoviesScreen(
+                        movies = lib.movies,
+                        onPlay = { ch, list -> play(ch, list) }
+                    )
+                    tab == 3 -> SeriesScreen(
+                        shows = lib.shows,
+                        onOpen = { openShow = it }
+                    )
+                    else -> SearchScreen(
+                        lib = lib,
+                        query = query,
+                        onQuery = { query = it },
+                        favs = favs,
+                        onPlay = { ch, list -> play(ch, list) },
+                        onFav = { toggleFav(it) }
+                    )
+                }
+                if (loading) {
+                    LinearProgressIndicator(
+                        Modifier.fillMaxWidth().align(Alignment.TopCenter)
+                    )
+                }
+            }
+        }
     }
 
     if (showSource) {
@@ -235,7 +351,13 @@ fun App() {
             }
         )
     }
-    if (showSettings) SettingsDialog(prefs) { showSettings = false }
+    if (showSettings) {
+        SettingsDialog(
+            prefs = prefs,
+            onChangeList = { showSettings = false; showSource = true },
+            onDismiss = { showSettings = false }
+        )
+    }
 }
 
 internal fun fetchText(url: String): String {
