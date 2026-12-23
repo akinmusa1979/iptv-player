@@ -108,10 +108,28 @@ fun App() {
     var showSettings by remember { mutableStateOf(false) }
     var showSubs by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
+    var epg by remember { mutableStateOf<Map<String, List<Prog>>>(emptyMap()) }
+    var epgTick by remember { mutableStateOf(0) }
+    var progressTick by remember { mutableStateOf(0) }
 
     val lib = remember(channels) { Library(channels) }
 
-    LaunchedEffect(current) { activity.playerActive = current != null }
+    LaunchedEffect(current) {
+        activity.playerActive = current != null
+        if (current == null) progressTick++
+    }
+
+    // Kanal programı (EPG): M3U başlığındaki ya da ayarlarda girilen adresten yüklenir.
+    LaunchedEffect(channels, epgTick) {
+        val url = prefs.epgUrl.ifBlank { prefs.m3uEpg }
+        if (url.isNotBlank() && channels.any { it.tvgId.isNotBlank() }) {
+            epg = try {
+                withContext(Dispatchers.IO) { Epg.load(ctx, url) }
+            } catch (e: Exception) {
+                emptyMap()
+            }
+        }
+    }
 
     fun applySub(base: File?, offset: Long) {
         subBase = base
@@ -161,6 +179,7 @@ fun App() {
                 val list = withContext(Dispatchers.Default) { M3uParser.parse(text) }
                 if (list.isEmpty()) error("Listede kanal bulunamadı")
                 withContext(Dispatchers.IO) { PlaylistStore.save(ctx, text) }
+                prefs.m3uEpg = M3uParser.epgUrl(text)
                 channels = list
                 openShow = null
                 showSource = false
@@ -184,7 +203,10 @@ fun App() {
     LaunchedEffect(Unit) {
         loading = true
         val cached = withContext(Dispatchers.IO) { PlaylistStore.loadCached(ctx) }
-        if (cached != null) channels = withContext(Dispatchers.Default) { M3uParser.parse(cached) }
+        if (cached != null) {
+            prefs.m3uEpg = M3uParser.epgUrl(cached)
+            channels = withContext(Dispatchers.Default) { M3uParser.parse(cached) }
+        }
         loading = false
         if (channels.isEmpty()) showSource = true
         val url = prefs.playlistUrl
@@ -194,6 +216,7 @@ fun App() {
                 val list = withContext(Dispatchers.Default) { M3uParser.parse(text) }
                 if (list.isNotEmpty()) {
                     withContext(Dispatchers.IO) { PlaylistStore.save(ctx, text) }
+                    prefs.m3uEpg = M3uParser.epgUrl(text)
                     channels = list
                 }
             } catch (_: Exception) {
@@ -216,6 +239,7 @@ fun App() {
             prefs = prefs,
             isFav = playing.url in favs,
             inPip = activity.inPip,
+            epgLine = Epg.line(epg, playing.tvgId),
             onBack = { current = null },
             onSubtitle = { showSubs = true },
             onFav = { toggleFav(playing) },
@@ -302,6 +326,8 @@ fun App() {
                     )
                     tab == 0 -> HomeScreen(
                         lib = lib,
+                        prefs = prefs,
+                        tick = progressTick,
                         recents = recents,
                         onPlay = { ch, list -> play(ch, list) },
                         onOpenShow = { openShow = it },
@@ -309,6 +335,7 @@ fun App() {
                     )
                     tab == 1 -> LiveScreen(
                         live = lib.live,
+                        epg = epg,
                         favs = favs,
                         onPlay = { ch, list -> play(ch, list) },
                         onFav = { toggleFav(it) }
@@ -355,6 +382,7 @@ fun App() {
         SettingsDialog(
             prefs = prefs,
             onChangeList = { showSettings = false; showSource = true },
+            onSaved = { epgTick++ },
             onDismiss = { showSettings = false }
         )
     }

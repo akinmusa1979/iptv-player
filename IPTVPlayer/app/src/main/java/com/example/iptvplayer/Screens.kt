@@ -54,10 +54,11 @@ fun SourceDialog(
 }
 
 @Composable
-fun SettingsDialog(prefs: Prefs, onChangeList: () -> Unit, onDismiss: () -> Unit) {
+fun SettingsDialog(prefs: Prefs, onChangeList: () -> Unit, onSaved: () -> Unit, onDismiss: () -> Unit) {
     var apiKey by remember { mutableStateOf(prefs.apiKey) }
     var user by remember { mutableStateOf(prefs.username) }
     var pass by remember { mutableStateOf(prefs.password) }
+    var epgUrl by remember { mutableStateOf(prefs.epgUrl) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Ayarlar") },
@@ -66,6 +67,13 @@ fun SettingsDialog(prefs: Prefs, onChangeList: () -> Unit, onDismiss: () -> Unit
                 OutlinedButton(onClick = onChangeList, modifier = Modifier.fillMaxWidth()) {
                     Text("M3U listesini değiştir")
                 }
+                HorizontalDivider()
+                Text(
+                    "Kanal programı (EPG): listenizin başlığında adres varsa otomatik kullanılır. " +
+                        "Yoksa XMLTV adresini buraya yazın.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedTextField(epgUrl, { epgUrl = it }, label = { Text("EPG (XMLTV) adresi") }, singleLine = true)
                 HorizontalDivider()
                 Text(
                     "Altyazı için TürkçeAltyazı ayar gerektirmez. Yedek kaynak olarak OpenSubtitles " +
@@ -83,6 +91,8 @@ fun SettingsDialog(prefs: Prefs, onChangeList: () -> Unit, onDismiss: () -> Unit
         confirmButton = {
             TextButton(onClick = {
                 prefs.apiKey = apiKey; prefs.username = user; prefs.password = pass
+                prefs.epgUrl = epgUrl
+                onSaved()
                 onDismiss()
             }) { Text("Kaydet") }
         },

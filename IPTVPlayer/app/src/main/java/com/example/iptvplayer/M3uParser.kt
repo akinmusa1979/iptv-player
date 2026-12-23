@@ -10,7 +10,8 @@ data class Channel(
     val type: ContentType = ContentType.LIVE,
     val show: String = "",
     val season: Int = 0,
-    val episode: Int = 0
+    val episode: Int = 0,
+    val tvgId: String = ""
 )
 
 data class Show(val name: String, val poster: String?, val episodes: List<Channel>)
@@ -45,6 +46,16 @@ object M3uParser {
     private val seriesGroup = Regex("dizi|series|sezon|season")
     private val movieGroup = Regex("film|movie|vod|sinema|cinema")
 
+    private val epgAttr = Regex("(?:url-tvg|x-tvg-url)=\"([^\"]*)\"", RegexOption.IGNORE_CASE)
+
+    /** #EXTM3U başlığındaki EPG (XMLTV) adresi: url-tvg / x-tvg-url */
+    fun epgUrl(text: String): String {
+        val head = text.lineSequence().firstOrNull { it.isNotBlank() }?.removePrefix("\uFEFF") ?: return ""
+        if (!head.startsWith("#EXTM3U", ignoreCase = true)) return ""
+        val m = epgAttr.find(head) ?: return ""
+        return m.groupValues[1].split(',').firstOrNull { it.isNotBlank() }?.trim() ?: ""
+    }
+
     fun classify(name: String, url: String, group: String): ContentType {
         val u = url.lowercase().substringBefore('?')
         val g = group.lowercase()
@@ -62,6 +73,7 @@ object M3uParser {
         var name: String? = null
         var group = ""
         var logo: String? = null
+        var tvgId = ""
 
         for (raw in text.lineSequence()) {
             val line = raw.trim().removePrefix("\uFEFF")
@@ -73,6 +85,7 @@ object M3uParser {
                         .associate { it.groupValues[1].lowercase() to it.groupValues[2] }
                     group = attrs["group-title"] ?: group
                     logo = attrs["tvg-logo"]
+                    tvgId = attrs["tvg-id"] ?: ""
                     val title = line.substringAfterLast(',', "").trim()
                     name = title.ifEmpty { attrs["tvg-name"] ?: "Kanal" }
                 }
@@ -97,10 +110,11 @@ object M3uParser {
                         }
                         if (show.isBlank()) show = nm
                     }
-                    out += Channel(nm, line, g, logo?.takeIf { it.isNotBlank() }, type, show, season, episode)
+                    out += Channel(nm, line, g, logo?.takeIf { it.isNotBlank() }, type, show, season, episode, tvgId)
                     name = null
                     group = ""
                     logo = null
+                    tvgId = ""
                 }
             }
         }

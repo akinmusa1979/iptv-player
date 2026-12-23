@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -109,6 +110,8 @@ fun ChannelCard(ch: Channel, onClick: () -> Unit) {
 @Composable
 fun HomeScreen(
     lib: Library,
+    prefs: Prefs,
+    tick: Int,
     recents: List<String>,
     onPlay: (Channel, List<Channel>) -> Unit,
     onOpenShow: (Show) -> Unit,
@@ -117,6 +120,12 @@ fun HomeScreen(
     val recentLive = remember(lib, recents) {
         recents.mapNotNull { lib.byUrl[it] }.filter { it.type == ContentType.LIVE }.take(15)
     }
+    val resume = remember(lib, recents, tick) {
+        recents.mapNotNull { lib.byUrl[it] }
+            .filter { it.type != ContentType.LIVE }
+            .filter { prefs.position(it.url) > 30_000L && prefs.duration(it.url) > 0L }
+            .take(15)
+    }
     val latestMovies = remember(lib) { lib.movies.takeLast(20).reversed() }
     val latestShows = remember(lib) { lib.shows.takeLast(20).reversed() }
     val fallback = remember(lib) { lib.live.take(15) }
@@ -124,6 +133,29 @@ fun HomeScreen(
     val goLive = { onTab(1) }.takeIf { recentLive.isEmpty() }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        if (resume.isNotEmpty()) {
+            item { SectionHeader("\u25B6", "İzlemeye devam et") }
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(resume) { m ->
+                        val frac = (prefs.position(m.url).toFloat() / prefs.duration(m.url).toFloat()).coerceIn(0f, 1f)
+                        Column(Modifier.width(120.dp)) {
+                            PosterCard(
+                                if (m.type == ContentType.SERIES) m.show else m.name,
+                                m.logo
+                            ) { onPlay(m, if (m.type == ContentType.SERIES) lib.episodesOf(m) else resume) }
+                            LinearProgressIndicator(
+                                progress = { frac },
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
         if (channelRow.isNotEmpty()) {
             item {
                 SectionHeader(

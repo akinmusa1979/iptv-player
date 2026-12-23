@@ -40,6 +40,21 @@ class Prefs(ctx: Context) {
         get() = sp.getFloat("subSize", 0.0533f)
         set(v) { sp.edit().putFloat("subSize", v).apply() }
 
+    /** Kullanıcının girdiği EPG (XMLTV) adresi; boşsa M3U başlığındaki adres kullanılır. */
+    var epgUrl: String
+        get() = sp.getString("epgUrl", "") ?: ""
+        set(v) { sp.edit().putString("epgUrl", v.trim()).apply() }
+
+    var m3uEpg: String
+        get() = sp.getString("m3uEpg", "") ?: ""
+        set(v) { sp.edit().putString("m3uEpg", v.trim()).apply() }
+
+    fun saveDuration(url: String, ms: Long) {
+        sp.edit().putLong("dur_" + url.hashCode(), ms).apply()
+    }
+
+    fun duration(url: String): Long = sp.getLong("dur_" + url.hashCode(), 0L)
+
     fun savePosition(url: String, ms: Long) {
         sp.edit().putLong("pos_" + url.hashCode(), ms).apply()
     }

@@ -58,6 +58,7 @@ fun GroupChips(groups: List<String>, selected: String?, onSelect: (String?) -> U
 @Composable
 fun LiveScreen(
     live: List<Channel>,
+    epg: Map<String, List<Prog>>,
     favs: Set<String>,
     onPlay: (Channel, List<Channel>) -> Unit,
     onFav: (Channel) -> Unit
@@ -69,7 +70,7 @@ fun LiveScreen(
         GroupChips(groups, group) { group = it }
         LazyColumn(Modifier.fillMaxSize()) {
             items(shown) { ch ->
-                ChannelRow(ch, ch.group, ch.url in favs, { onPlay(ch, shown) }, { onFav(ch) })
+                ChannelRow(ch, Epg.line(epg, ch.tvgId) ?: ch.group, ch.url in favs, { onPlay(ch, shown) }, { onFav(ch) })
             }
         }
     }
