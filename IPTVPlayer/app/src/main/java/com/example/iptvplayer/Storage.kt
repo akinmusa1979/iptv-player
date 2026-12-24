@@ -51,6 +51,10 @@ class Prefs(ctx: Context) {
         get() = sp.getString("m3uEpg", "") ?: ""
         set(v) { sp.edit().putString("m3uEpg", v.trim()).apply() }
 
+    var pin: String
+        get() = sp.getString("pin", "") ?: ""
+        set(v) { sp.edit().putString("pin", v.trim()).apply() }
+
     var hideAdult: Boolean
         get() = sp.getBoolean("hideAdult", true)
         set(v) { sp.edit().putBoolean("hideAdult", v).apply() }

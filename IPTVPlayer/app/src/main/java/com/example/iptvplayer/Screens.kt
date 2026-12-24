@@ -33,16 +33,33 @@ fun SourceDialog(
     onLoadUrl: (String) -> Unit
 ) {
     var url by remember { mutableStateOf(initialUrl) }
+    var xtream by remember { mutableStateOf(false) }
+    var host by remember { mutableStateOf("") }
+    var xUser by remember { mutableStateOf("") }
+    var xPass by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = { if (canDismiss) onDismiss() },
         title = { Text("M3U listesi") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = url, onValueChange = { url = it },
-                    label = { Text("M3U bağlantısı (URL)") },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = !xtream, onClick = { xtream = false }, label = { Text("M3U bağlantısı") })
+                    FilterChip(selected = xtream, onClick = { xtream = true }, label = { Text("Xtream girişi") })
+                }
+                if (xtream) {
+                    OutlinedTextField(value = host, onValueChange = { host = it },
+                        label = { Text("Sunucu (http://adres:port)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = xUser, onValueChange = { xUser = it },
+                        label = { Text("Kullanıcı adı") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = xPass, onValueChange = { xPass = it },
+                        label = { Text("Şifre") }, modifier = Modifier.fillMaxWidth())
+                } else {
+                    OutlinedTextField(
+                        value = url, onValueChange = { url = it },
+                        label = { Text("M3U bağlantısı (URL)") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 OutlinedButton(onClick = onPickFile, modifier = Modifier.fillMaxWidth()) {
                     Text("Telefondan .m3u dosyası seç")
                 }
@@ -53,7 +70,12 @@ fun SourceDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onLoadUrl(url.trim()) }, enabled = url.isNotBlank()) { Text("Yükle") }
+            TextButton(onClick = {
+                if (xtream) {
+                    val h = host.trim().trimEnd('/').let { if (it.startsWith("http")) it else "http://$it" }
+                    onLoadUrl("$h/get.php?username=${xUser.trim()}&password=${xPass.trim()}&type=m3u_plus&output=ts")
+                } else onLoadUrl(url.trim())
+            }, enabled = if (xtream) host.isNotBlank() && xUser.isNotBlank() && xPass.isNotBlank() else url.isNotBlank()) { Text("Yükle") }
         },
         dismissButton = { if (canDismiss) TextButton(onClick = onDismiss) { Text("İptal") } }
     )
@@ -75,6 +97,8 @@ fun SettingsDialog(
     var pass by remember { mutableStateOf(prefs.password) }
     var epgUrl by remember { mutableStateOf(prefs.epgUrl) }
     var hideAdult by remember { mutableStateOf(prefs.hideAdult) }
+    var pin by remember { mutableStateOf(prefs.pin) }
+    var unlock by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf(prefs.refreshMode) }
     val last = if (prefs.lastUpdate > 0) {
         SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(prefs.lastUpdate)) +
@@ -103,8 +127,18 @@ fun SettingsDialog(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Yetişkin içerik gruplarını gizle", modifier = Modifier.weight(1f))
-                    Switch(checked = hideAdult, onCheckedChange = { hideAdult = it })
+                    Switch(checked = hideAdult, onCheckedChange = {
+                        if (it || prefs.pin.isEmpty() || unlock == prefs.pin) hideAdult = it
+                    })
                 }
+                if (prefs.pin.isNotEmpty() && hideAdult) {
+                    OutlinedTextField(value = unlock, onValueChange = { unlock = it },
+                        label = { Text("Gizlemeyi kapatmak için PIN") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth())
+                }
+                OutlinedTextField(value = pin, onValueChange = { pin = it },
+                    label = { Text("Ebeveyn PIN (boş = kapalı)") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth())
                 HorizontalDivider()
                 Text("Yedek", style = MaterialTheme.typography.titleSmall, color = Ui.accent)
                 Text(
@@ -141,6 +175,7 @@ fun SettingsDialog(
                 prefs.apiKey = apiKey; prefs.username = user; prefs.password = pass
                 prefs.epgUrl = epgUrl
                 prefs.hideAdult = hideAdult
+                prefs.pin = pin
                 prefs.refreshMode = mode
                 onSaved()
                 onDismiss()
