@@ -60,18 +60,39 @@ fun SectionHeader(emoji: String, title: String, onAll: (() -> Unit)? = null) {
 }
 
 @Composable
-fun PosterCard(title: String, logo: String?, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun PosterCard(
+    title: String,
+    logo: String?,
+    modifier: Modifier = Modifier,
+    badge: String? = null,
+    onClick: () -> Unit
+) {
     Column(modifier.clickable(onClick = onClick)) {
-        AsyncImage(
-            model = logo,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Ui.card)
-        )
+        Box {
+            AsyncImage(
+                model = logo,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(2f / 3f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Ui.card)
+            )
+            if (badge != null) {
+                Text(
+                    "\uD83D\uDCC1 $badge",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xCC000000))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }
         Text(
             title,
             maxLines = 1,
@@ -116,6 +137,7 @@ fun HomeScreen(
     newItems: List<Channel>,
     recents: List<String>,
     onPlay: (Channel, List<Channel>) -> Unit,
+    onFolder: (Folder, List<Channel>) -> Unit,
     onOpenShow: (Show) -> Unit,
     onTab: (Int) -> Unit
 ) {
@@ -128,7 +150,7 @@ fun HomeScreen(
             .filter { prefs.position(it.url) > 30_000L && prefs.duration(it.url) > 0L }
             .take(15)
     }
-    val latestMovies = remember(lib) { lib.movies.takeLast(20).reversed() }
+    val latestMovies = remember(lib) { lib.movieFolders.takeLast(20).reversed() }
     val latestShows = remember(lib) { lib.shows.takeLast(20).reversed() }
     val fallback = remember(lib) { lib.live.take(15) }
     val channelRow = if (recentLive.isNotEmpty()) recentLive else fallback
@@ -199,8 +221,11 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(latestMovies) { m ->
-                        PosterCard(m.name, m.logo, Modifier.width(120.dp)) { onPlay(m, latestMovies) }
+                    items(latestMovies) { f ->
+                        PosterCard(
+                            f.title, f.logo, Modifier.width(120.dp),
+                            badge = if (f.items.size > 1) "${f.items.size}" else null
+                        ) { onFolder(f, latestMovies.map { it.items[0] }) }
                     }
                 }
             }
@@ -213,7 +238,10 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(latestShows) { s ->
-                        PosterCard(s.name, s.poster, Modifier.width(120.dp)) { onOpenShow(s) }
+                        PosterCard(
+                            s.name, s.poster, Modifier.width(120.dp),
+                            badge = if (s.seasons.size > 1) "${s.seasons.size} sezon" else null
+                        ) { onOpenShow(s) }
                     }
                 }
             }

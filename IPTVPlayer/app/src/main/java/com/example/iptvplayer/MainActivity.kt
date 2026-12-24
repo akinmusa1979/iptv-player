@@ -96,6 +96,9 @@ fun App() {
 
     var tab by remember { mutableStateOf(0) }
     var openShow by remember { mutableStateOf<Show?>(null) }
+    var openSeason by remember { mutableStateOf<Int?>(null) }
+    var openFolder by remember { mutableStateOf<Folder?>(null) }
+    var folderQueue by remember { mutableStateOf<List<Channel>>(emptyList()) }
     var favOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
 
@@ -167,9 +170,29 @@ fun App() {
     fun zap(delta: Int) {
         val cur = current ?: return
         val q = if (queue.isEmpty()) channels else queue
-        val i = q.indexOfFirst { it.url == cur.url }
+        var i = q.indexOfFirst { it.url == cur.url }
+        if (i < 0) {
+            // Başka bir kaynak/sürüm açıksa aynı klasördeki karşılığını bul.
+            i = if (cur.type == ContentType.SERIES) {
+                q.indexOfFirst {
+                    it.type == ContentType.SERIES && Grouping.key(it.show) == Grouping.key(cur.show) &&
+                        it.season == cur.season && it.episode == cur.episode
+                }
+            } else {
+                q.indexOfFirst { Grouping.key(it.name) == Grouping.key(cur.name) }
+            }
+        }
         if (i < 0 || q.isEmpty()) return
         play(q[(i + delta + q.size) % q.size], q)
+    }
+
+    fun openFolderOrPlay(f: Folder, queue: List<Channel>) {
+        if (f.items.size == 1) {
+            play(f.items[0], queue)
+        } else {
+            folderQueue = queue
+            openFolder = f
+        }
     }
 
     fun toggleFav(ch: Channel) {
@@ -290,8 +313,12 @@ fun App() {
     }
 
     BackHandler(enabled = current == null && (openShow != null || favOpen)) {
-        openShow = null
-        favOpen = false
+        if (openSeason != null) {
+            openSeason = null
+        } else {
+            openShow = null
+            favOpen = false
+        }
     }
 
     val playing = current
@@ -351,7 +378,7 @@ fun App() {
                     items.forEachIndexed { i, item ->
                         NavigationBarItem(
                             selected = tab == i && !favOpen && openShow == null,
-                            onClick = { tab = i; openShow = null; favOpen = false },
+                            onClick = { tab = i; openShow = null; openSeason = null; favOpen = false },
                             icon = { Text(item.first, fontSize = 20.sp) },
                             label = { Text(item.second) },
                             colors = NavigationBarItemDefaults.colors(
@@ -387,8 +414,11 @@ fun App() {
                     )
                     show != null -> ShowScreen(
                         show = show,
-                        onBack = { openShow = null },
-                        onPlay = { ch, list -> play(ch, list) }
+                        season = openSeason,
+                        onSeason = { openSeason = it },
+                        onBack = { openShow = null; openSeason = null },
+                        onPlay = { ch, list -> play(ch, list) },
+                        onFolder = { f, q -> openFolderOrPlay(f, q) }
                     )
                     tab == 0 -> HomeScreen(
                         lib = lib,
@@ -397,7 +427,8 @@ fun App() {
                         newItems = newItems,
                         recents = recents,
                         onPlay = { ch, list -> play(ch, list) },
-                        onOpenShow = { openShow = it },
+                        onFolder = { f, q -> openFolderOrPlay(f, q) },
+                        onOpenShow = { openShow = it; openSeason = null },
                         onTab = { tab = it }
                     )
                     tab == 1 -> LiveScreen(
@@ -405,15 +436,16 @@ fun App() {
                         epg = epg,
                         favs = favs,
                         onPlay = { ch, list -> play(ch, list) },
+                        onFolder = { f, q -> openFolderOrPlay(f, q) },
                         onFav = { toggleFav(it) }
                     )
                     tab == 2 -> MoviesScreen(
                         movies = lib.movies,
-                        onPlay = { ch, list -> play(ch, list) }
+                        onFolder = { f, q -> openFolderOrPlay(f, q) }
                     )
                     tab == 3 -> SeriesScreen(
                         shows = lib.shows,
-                        onOpen = { openShow = it }
+                        onOpen = { openShow = it; openSeason = null }
                     )
                     else -> SearchScreen(
                         lib = lib,
@@ -431,6 +463,17 @@ fun App() {
                 }
             }
         }
+    }
+
+    openFolder?.let { f ->
+        FolderDialog(
+            folder = f,
+            onDismiss = { openFolder = null },
+            onPick = { ch ->
+                openFolder = null
+                play(ch, folderQueue.ifEmpty { f.items })
+            }
+        )
     }
 
     if (showSource) {

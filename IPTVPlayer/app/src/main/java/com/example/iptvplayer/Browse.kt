@@ -3,6 +3,8 @@ package com.example.iptvplayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -56,35 +58,89 @@ fun GroupChips(groups: List<String>, selected: String?, onSelect: (String?) -> U
 }
 
 @Composable
+fun FolderRow(f: Folder, subtitle: String, onClick: () -> Unit) {
+    ListItem(
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        leadingContent = {
+            AsyncImage(
+                model = f.logo,
+                contentDescription = null,
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp))
+            )
+        },
+        headlineContent = {
+            Text("\uD83D\uDCC1 ${f.title}", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+        },
+        supportingContent = { Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        trailingContent = { Text("\u203A", style = MaterialTheme.typography.titleLarge) },
+        modifier = Modifier.clickable(onClick = onClick)
+    )
+}
+
+/** Klasörün içindeki kaynakları/sürümleri listeler. */
+@Composable
+fun FolderDialog(folder: Folder, onDismiss: () -> Unit, onPick: (Channel) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("\uD83D\uDCC1 ${folder.title}") },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Kapat") } },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                folder.items.forEachIndexed { i, ch ->
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        headlineContent = { Text(ch.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = { Text("Kaynak ${i + 1} · ${ch.group}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.clickable { onPick(ch) }
+                    )
+                    HorizontalDivider()
+                }
+            }
+        }
+    )
+}
+
+@Composable
 fun LiveScreen(
     live: List<Channel>,
     epg: Map<String, List<Prog>>,
     favs: Set<String>,
     onPlay: (Channel, List<Channel>) -> Unit,
+    onFolder: (Folder, List<Channel>) -> Unit,
     onFav: (Channel) -> Unit
 ) {
     var group by remember { mutableStateOf<String?>(null) }
     val groups = remember(live) { live.map { it.group }.distinct().sorted() }
     val shown = remember(live, group) { if (group == null) live else live.filter { it.group == group } }
+    val folders = remember(shown) { Grouping.fold(shown) }
+    val queue = remember(folders) { folders.map { it.items[0] } }
     Column(Modifier.fillMaxSize()) {
         GroupChips(groups, group) { group = it }
         LazyColumn(Modifier.fillMaxSize()) {
-            items(shown) { ch ->
-                ChannelRow(ch, Epg.line(epg, ch.tvgId) ?: ch.group, ch.url in favs, { onPlay(ch, shown) }, { onFav(ch) })
+            items(folders) { f ->
+                val first = f.items[0]
+                val epgLine = Epg.line(epg, first.tvgId)
+                if (f.items.size == 1) {
+                    ChannelRow(first, epgLine ?: first.group, first.url in favs, { onPlay(first, queue) }, { onFav(first) })
+                } else {
+                    FolderRow(f, "${f.items.size} kaynak" + (epgLine?.let { " · $it" } ?: "")) { onFolder(f, queue) }
+                }
             }
         }
     }
 }
 
 @Composable
-fun MoviesScreen(movies: List<Channel>, onPlay: (Channel, List<Channel>) -> Unit) {
+fun MoviesScreen(movies: List<Channel>, onFolder: (Folder, List<Channel>) -> Unit) {
     var group by remember { mutableStateOf<String?>(null) }
     val groups = remember(movies) { movies.map { it.group }.distinct().sorted() }
     val shown = remember(movies, group) { if (group == null) movies else movies.filter { it.group == group } }
+    val folders = remember(shown) { Grouping.fold(shown) }
+    val queue = remember(folders) { folders.map { it.items[0] } }
     Column(Modifier.fillMaxSize()) {
         if (movies.isNotEmpty()) {
             OutlinedButton(
-                onClick = { val m = shown.randomOrNull(); if (m != null) onPlay(m, shown) },
+                onClick = { val f = folders.randomOrNull(); if (f != null) onFolder(f, queue) },
                 modifier = Modifier.padding(start = 16.dp, top = 8.dp)
             ) { Text("\uD83C\uDFB2 Bana bir film seç") }
         }
@@ -99,7 +155,12 @@ fun MoviesScreen(movies: List<Channel>, onPlay: (Channel, List<Channel>) -> Unit
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            items(shown) { m -> PosterCard(m.name, m.logo) { onPlay(m, shown) } }
+            items(folders) { f ->
+                PosterCard(
+                    f.title, f.logo,
+                    badge = if (f.items.size > 1) "${f.items.size}" else null
+                ) { onFolder(f, queue) }
+            }
         }
     }
 }
@@ -117,43 +178,90 @@ fun SeriesScreen(shows: List<Show>, onOpen: (Show) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            items(shows) { s -> PosterCard(s.name, s.poster) { onOpen(s) } }
+            items(shows) { s ->
+                PosterCard(
+                    s.name, s.poster,
+                    badge = if (s.seasons.size > 1) "${s.seasons.size} sezon" else null
+                ) { onOpen(s) }
+            }
         }
     }
 }
 
+/** Dizi klasörü: önce sezon klasörleri, sezona girince bölümler. Aynı bölümün birden çok kaynağı varsa alt klasör açılır. */
 @Composable
-fun ShowScreen(show: Show, onBack: () -> Unit, onPlay: (Channel, List<Channel>) -> Unit) {
-    val bySeason = remember(show) { show.episodes.groupBy { it.season }.toSortedMap() }
+fun ShowScreen(
+    show: Show,
+    season: Int?,
+    onSeason: (Int?) -> Unit,
+    onBack: () -> Unit,
+    onPlay: (Channel, List<Channel>) -> Unit,
+    onFolder: (Folder, List<Channel>) -> Unit
+) {
+    val seasons = remember(show) { show.seasons }
+    val current = season ?: if (seasons.size == 1) seasons[0] else null
+    val seasonLabel = { n: Int -> if (n > 0) "Sezon $n" else "Bölümler" }
+
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack) { Text("\u2190 Geri") }
+            TextButton(onClick = { if (current != null && seasons.size > 1) onSeason(null) else onBack() }) {
+                Text("\u2190 Geri")
+            }
             Text(
-                show.name,
+                if (current != null && seasons.size > 1) "${show.name} · ${seasonLabel(current)}" else show.name,
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
         }
-        LazyColumn(Modifier.fillMaxSize()) {
-            bySeason.forEach { (season, eps) ->
-                item {
-                    Text(
-                        if (season > 0) "Sezon $season" else "Bölümler",
-                        color = Ui.accent,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                    )
-                }
-                items(eps) { ep ->
+
+        if (current == null) {
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(seasons) { n ->
+                    val count = remember(show, n) {
+                        show.unique.count { it.season == n }
+                    }
                     ListItem(
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         headlineContent = {
-                            Text(if (ep.episode > 0) "Bölüm ${ep.episode}" else ep.name, maxLines = 1)
+                            Text("\uD83D\uDCC1 ${seasonLabel(n)}", fontWeight = FontWeight.SemiBold)
                         },
-                        supportingContent = { Text(ep.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        modifier = Modifier.clickable { onPlay(ep, show.episodes) }
+                        supportingContent = { Text("$count bölüm") },
+                        trailingContent = { Text("\u203A", style = MaterialTheme.typography.titleLarge) },
+                        modifier = Modifier.clickable { onSeason(n) }
+                    )
+                    HorizontalDivider()
+                }
+            }
+        } else {
+            val groups = remember(show, current) {
+                val m = LinkedHashMap<String, MutableList<Channel>>()
+                for (e in show.episodes) {
+                    if (e.season == current) {
+                        m.getOrPut(if (e.episode > 0) "e${e.episode}" else e.url) { mutableListOf() }.add(e)
+                    }
+                }
+                m.values.toList()
+            }
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(groups) { versions ->
+                    val ep = versions[0]
+                    val title = if (ep.episode > 0) "Bölüm ${ep.episode}" else ep.name
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        headlineContent = { Text(title, maxLines = 1) },
+                        supportingContent = {
+                            Text(
+                                ep.name + if (versions.size > 1) "  \uD83D\uDCC1 ${versions.size} kaynak" else "",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        modifier = Modifier.clickable {
+                            if (versions.size == 1) onPlay(ep, show.unique)
+                            else onFolder(Folder(title, versions), show.unique)
+                        }
                     )
                     HorizontalDivider()
                 }

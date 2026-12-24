@@ -14,12 +14,64 @@ data class Channel(
     val tvgId: String = ""
 )
 
-data class Show(val name: String, val poster: String?, val episodes: List<Channel>)
+/** Aynı isimli kayıtların toplandığı klasör (ör. farklı kaliteler / kaynaklar). */
+data class Folder(val title: String, val items: List<Channel>) {
+    val logo: String? get() = items.firstOrNull { !it.logo.isNullOrBlank() }?.logo
+}
+
+data class Show(
+    val name: String,
+    val poster: String?,
+    val episodes: List<Channel>,
+    /** Aynı bölümün tekrarları atılmış, sıralı liste (sonraki/önceki bölüm için). */
+    val unique: List<Channel>
+) {
+    val seasons: List<Int> get() = episodes.map { it.season }.distinct().sorted()
+}
+
+object Grouping {
+    private val bracket = Regex("[\\[(][^\\])]*[\\])]")
+    private val quality = Regex(
+        "\\b(hd|fhd|uhd|sd|4k|8k|hevc|h\\.?26[45]|x26[45]|\\d{3,4}p|\\d{2}\\s?fps|full\\s?hd|dublaj|altyazılı|türkçe|turkce|tr|multi|vod|raw)\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val year = Regex("\\b(19|20)\\d{2}\\b")
+    private val symbols = Regex("[^\\p{L}\\p{N} ]")
+    private val spaces = Regex("\\s+")
+
+    /** Kalite, etiket ve noktalama temizlenmiş karşılaştırma anahtarı. */
+    fun key(name: String): String {
+        val y = year.find(name)?.value ?: ""
+        var t = bracket.replace(name, " ")
+        t = quality.replace(t, " ")
+        t = symbols.replace(t, " ")
+        t = year.replace(t, " ")
+        t = spaces.replace(t, " ").trim().lowercase()
+        return if (t.isEmpty()) name.trim().lowercase() else "$t|$y"
+    }
+
+    /** Klasör başlığı: kalite etiketleri atılmış ad. */
+    fun cleanTitle(name: String): String {
+        var t = bracket.replace(name, " ")
+        t = quality.replace(t, " ")
+        t = spaces.replace(t, " ").trim().trim('-', '|', ':', ' ')
+        return t.ifEmpty { name.trim() }
+    }
+
+    fun fold(list: List<Channel>): List<Folder> {
+        val map = LinkedHashMap<String, MutableList<Channel>>()
+        for (c in list) map.getOrPut(key(c.name)) { mutableListOf() }.add(c)
+        return map.values.map { items ->
+            if (items.size == 1) Folder(items[0].name, items) else Folder(cleanTitle(items[0].name), items)
+        }
+    }
+}
 
 /** Listeyi canlı / film / dizi olarak ayırır; dizileri bölümleriyle birlikte gruplar. */
 class Library(val all: List<Channel>) {
     val live: List<Channel> = all.filter { it.type == ContentType.LIVE }
     val movies: List<Channel> = all.filter { it.type == ContentType.MOVIE }
+    val movieFolders: List<Folder> by lazy { Grouping.fold(movies) }
     val shows: List<Show>
     val byUrl: Map<String, Channel> = all.associateBy { it.url }
     private val showByKey: Map<String, Show>
@@ -27,18 +79,24 @@ class Library(val all: List<Channel>) {
     init {
         val map = LinkedHashMap<String, MutableList<Channel>>()
         for (c in all) {
-            if (c.type == ContentType.SERIES) map.getOrPut(c.show.lowercase()) { mutableListOf() }.add(c)
+            if (c.type == ContentType.SERIES) map.getOrPut(Grouping.key(c.show)) { mutableListOf() }.add(c)
         }
         val list = map.map { (key, eps) ->
             val sorted = eps.sortedWith(compareBy<Channel>({ it.season }, { it.episode }))
-            Show(eps.first().show, eps.firstOrNull { !it.logo.isNullOrBlank() }?.logo, sorted) to key
+            val unique = sorted.distinctBy { if (it.episode > 0) "${it.season}x${it.episode}" else it.url }
+            Show(
+                Grouping.cleanTitle(eps.first().show),
+                eps.firstOrNull { !it.logo.isNullOrBlank() }?.logo,
+                sorted,
+                unique
+            ) to key
         }
         shows = list.map { it.first }
         showByKey = list.associate { it.second to it.first }
     }
 
     fun episodesOf(c: Channel): List<Channel> =
-        showByKey[c.show.lowercase()]?.episodes ?: listOf(c)
+        showByKey[Grouping.key(c.show)]?.unique ?: listOf(c)
 }
 
 object M3uParser {
