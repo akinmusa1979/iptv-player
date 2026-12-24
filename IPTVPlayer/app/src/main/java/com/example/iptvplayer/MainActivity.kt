@@ -111,8 +111,14 @@ fun App() {
     var epg by remember { mutableStateOf<Map<String, List<Prog>>>(emptyMap()) }
     var epgTick by remember { mutableStateOf(0) }
     var progressTick by remember { mutableStateOf(0) }
+    var hideAdult by remember { mutableStateOf(prefs.hideAdult) }
+    var newUrls by remember { mutableStateOf(prefs.newUrls) }
 
-    val lib = remember(channels) { Library(channels) }
+    val visible = remember(channels, hideAdult) {
+        if (hideAdult) channels.filterNot { M3uParser.isAdult(it) } else channels
+    }
+    val lib = remember(visible) { Library(visible) }
+    val newItems = remember(lib, newUrls) { lib.all.filter { it.url in newUrls }.take(30) }
 
     LaunchedEffect(current) {
         activity.playerActive = current != null
@@ -171,7 +177,7 @@ fun App() {
         prefs.favorites = favs
     }
 
-    fun importPlaylist(reader: () -> String) {
+    fun importPlaylist(silent: Boolean = false, reader: () -> String) {
         scope.launch {
             loading = true
             try {
@@ -180,13 +186,76 @@ fun App() {
                 if (list.isEmpty()) error("Listede kanal bulunamadı")
                 withContext(Dispatchers.IO) { PlaylistStore.save(ctx, text) }
                 prefs.m3uEpg = M3uParser.epgUrl(text)
+
+                // Önceki listeye göre yeni eklenenleri bul.
+                val before = channels.map { it.url }.toHashSet()
+                val added = if (before.isEmpty()) emptyList() else list.filter { it.url !in before }
+                prefs.newUrls = added.take(200).map { it.url }.toSet()
+                newUrls = prefs.newUrls
+                prefs.lastUpdate = System.currentTimeMillis()
+                prefs.lastCount = list.size
+
                 channels = list
                 openShow = null
                 showSource = false
+                if (!silent) {
+                    Toast.makeText(
+                        ctx,
+                        "Liste güncellendi: ${list.size} kayıt, ${added.size} yeni",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             } catch (e: Exception) {
-                Toast.makeText(ctx, "Hata: ${e.message}", Toast.LENGTH_LONG).show()
+                if (!silent) Toast.makeText(ctx, "Hata: ${e.message}", Toast.LENGTH_LONG).show()
             }
             loading = false
+        }
+    }
+
+    fun refreshNow() {
+        val url = prefs.playlistUrl
+        if (url.isBlank()) {
+            Toast.makeText(
+                ctx,
+                "Kayıtlı liste bağlantısı yok. Ayarlar > Listeyi değiştir ile bir bağlantı girin.",
+                Toast.LENGTH_LONG
+            ).show()
+        } else {
+            importPlaylist { fetchText(url) }
+        }
+    }
+
+    val backupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    ctx.contentResolver.openOutputStream(uri)!!.use { it.write(Backup.export(prefs).toByteArray()) }
+                }
+                Toast.makeText(ctx, "Yedek kaydedildi", Toast.LENGTH_LONG).show()
+            } catch (e: Exception) {
+                Toast.makeText(ctx, "Yedekleme hatası: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    ctx.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
+                }
+                Backup.import(prefs, text)
+                favs = prefs.favorites
+                recents = prefs.recents
+                hideAdult = prefs.hideAdult
+                subSize = prefs.subtitleSize
+                Toast.makeText(ctx, "Yedek geri yüklendi", Toast.LENGTH_LONG).show()
+                if (prefs.playlistUrl.isNotBlank()) refreshNow()
+            } catch (e: Exception) {
+                Toast.makeText(ctx, "Geri yükleme hatası: ${e.message}", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -210,17 +279,13 @@ fun App() {
         loading = false
         if (channels.isEmpty()) showSource = true
         val url = prefs.playlistUrl
-        if (url.isNotBlank() && cached != null) {
-            try {
-                val text = withContext(Dispatchers.IO) { fetchText(url) }
-                val list = withContext(Dispatchers.Default) { M3uParser.parse(text) }
-                if (list.isNotEmpty()) {
-                    withContext(Dispatchers.IO) { PlaylistStore.save(ctx, text) }
-                    prefs.m3uEpg = M3uParser.epgUrl(text)
-                    channels = list
-                }
-            } catch (_: Exception) {
-            }
+        val due = when (prefs.refreshMode) {
+            0 -> true
+            1 -> System.currentTimeMillis() - prefs.lastUpdate > 24 * 3600_000L
+            else -> false
+        }
+        if (url.isNotBlank() && cached != null && due) {
+            importPlaylist(silent = true) { fetchText(url) }
         }
     }
 
@@ -269,6 +334,7 @@ fun App() {
             contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
             topBar = {
                 TopBar(
+                    onRefresh = { refreshNow() },
                     onFav = { favOpen = true; openShow = null },
                     onSettings = { showSettings = true }
                 )
@@ -328,6 +394,7 @@ fun App() {
                         lib = lib,
                         prefs = prefs,
                         tick = progressTick,
+                        newItems = newItems,
                         recents = recents,
                         onPlay = { ch, list -> play(ch, list) },
                         onOpenShow = { openShow = it },
@@ -382,7 +449,10 @@ fun App() {
         SettingsDialog(
             prefs = prefs,
             onChangeList = { showSettings = false; showSource = true },
-            onSaved = { epgTick++ },
+            onRefresh = { refreshNow() },
+            onBackup = { backupLauncher.launch("iptv-yedek.json") },
+            onRestore = { restoreLauncher.launch(arrayOf("*/*")) },
+            onSaved = { epgTick++; hideAdult = prefs.hideAdult },
             onDismiss = { showSettings = false }
         )
     }

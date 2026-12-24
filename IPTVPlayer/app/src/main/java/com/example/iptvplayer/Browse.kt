@@ -82,6 +82,12 @@ fun MoviesScreen(movies: List<Channel>, onPlay: (Channel, List<Channel>) -> Unit
     val groups = remember(movies) { movies.map { it.group }.distinct().sorted() }
     val shown = remember(movies, group) { if (group == null) movies else movies.filter { it.group == group } }
     Column(Modifier.fillMaxSize()) {
+        if (movies.isNotEmpty()) {
+            OutlinedButton(
+                onClick = { val m = shown.randomOrNull(); if (m != null) onPlay(m, shown) },
+                modifier = Modifier.padding(start = 16.dp, top = 8.dp)
+            ) { Text("\uD83C\uDFB2 Bana bir film seç") }
+        }
         GroupChips(groups, group) { group = it }
         if (movies.isEmpty()) {
             Text("Listede film bulunamadı.", modifier = Modifier.padding(16.dp))

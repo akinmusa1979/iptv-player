@@ -1,6 +1,8 @@
 package com.example.iptvplayer
 
 import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 
 /** Ayarlar, favoriler, son izlenenler ve kaldığı yer bilgileri. */
@@ -49,6 +51,28 @@ class Prefs(ctx: Context) {
         get() = sp.getString("m3uEpg", "") ?: ""
         set(v) { sp.edit().putString("m3uEpg", v.trim()).apply() }
 
+    var hideAdult: Boolean
+        get() = sp.getBoolean("hideAdult", true)
+        set(v) { sp.edit().putBoolean("hideAdult", v).apply() }
+
+    /** 0 = her açılışta, 1 = günde bir, 2 = yalnızca elle */
+    var refreshMode: Int
+        get() = sp.getInt("refreshMode", 0)
+        set(v) { sp.edit().putInt("refreshMode", v).apply() }
+
+    var lastUpdate: Long
+        get() = sp.getLong("lastUpdate", 0L)
+        set(v) { sp.edit().putLong("lastUpdate", v).apply() }
+
+    var lastCount: Int
+        get() = sp.getInt("lastCount", 0)
+        set(v) { sp.edit().putInt("lastCount", v).apply() }
+
+    /** Son güncellemede listeye yeni eklenen kayıtların adresleri. */
+    var newUrls: Set<String>
+        get() = HashSet(sp.getStringSet("newUrls", emptySet()) ?: emptySet())
+        set(v) { sp.edit().putStringSet("newUrls", HashSet(v)).apply() }
+
     fun saveDuration(url: String, ms: Long) {
         sp.edit().putLong("dur_" + url.hashCode(), ms).apply()
     }
@@ -70,4 +94,35 @@ object PlaylistStore {
 
     fun loadCached(ctx: Context): String? =
         file(ctx).takeIf { it.exists() }?.readText()
+}
+
+/** Ayarları, favorileri ve geçmişi dosyaya yedekler / geri yükler (şifreler yedeğe girmez). */
+object Backup {
+    fun export(p: Prefs): String = JSONObject()
+        .put("v", 1)
+        .put("playlistUrl", p.playlistUrl)
+        .put("epgUrl", p.epgUrl)
+        .put("favorites", JSONArray(p.favorites.toList()))
+        .put("recents", JSONArray(p.recents))
+        .put("subSource", p.subSource)
+        .put("subtitleSize", p.subtitleSize.toDouble())
+        .put("hideAdult", p.hideAdult)
+        .put("refreshMode", p.refreshMode)
+        .toString(2)
+
+    fun import(p: Prefs, text: String) {
+        val o = JSONObject(text)
+        p.playlistUrl = o.optString("playlistUrl", p.playlistUrl)
+        p.epgUrl = o.optString("epgUrl", p.epgUrl)
+        o.optJSONArray("favorites")?.let { a ->
+            p.favorites = (0 until a.length()).map { a.getString(it) }.toSet()
+        }
+        o.optJSONArray("recents")?.let { a ->
+            p.recents = (0 until a.length()).map { a.getString(it) }
+        }
+        p.subSource = o.optString("subSource", p.subSource)
+        p.subtitleSize = o.optDouble("subtitleSize", p.subtitleSize.toDouble()).toFloat()
+        p.hideAdult = o.optBoolean("hideAdult", p.hideAdult)
+        p.refreshMode = o.optInt("refreshMode", p.refreshMode)
+    }
 }

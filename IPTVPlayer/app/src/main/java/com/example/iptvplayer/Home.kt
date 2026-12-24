@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 
 @Composable
-fun TopBar(onFav: () -> Unit, onSettings: () -> Unit) {
+fun TopBar(onRefresh: () -> Unit, onFav: () -> Unit, onSettings: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -33,6 +33,7 @@ fun TopBar(onFav: () -> Unit, onSettings: () -> Unit) {
         Text("IPTV ", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 26.sp)
         Text("Oynatıcı", color = Ui.accent, fontWeight = FontWeight.Bold, fontSize = 26.sp)
         Spacer(Modifier.weight(1f))
+        IconButton(onClick = onRefresh) { Text("\u27F3", fontSize = 26.sp, color = Color.White) }
         IconButton(onClick = onFav) { Text("\u2661", fontSize = 26.sp, color = Color.White) }
         IconButton(onClick = onSettings) { Text("\u2699", fontSize = 24.sp, color = Color.White) }
     }
@@ -112,6 +113,7 @@ fun HomeScreen(
     lib: Library,
     prefs: Prefs,
     tick: Int,
+    newItems: List<Channel>,
     recents: List<String>,
     onPlay: (Channel, List<Channel>) -> Unit,
     onOpenShow: (Show) -> Unit,
@@ -133,6 +135,23 @@ fun HomeScreen(
     val goLive = { onTab(1) }.takeIf { recentLive.isEmpty() }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        if (newItems.isNotEmpty()) {
+            item { SectionHeader("\uD83C\uDD95", "Yeni eklenenler (${newItems.size})") }
+            item {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(newItems) { m ->
+                        PosterCard(
+                            if (m.type == ContentType.SERIES) m.show else m.name,
+                            m.logo,
+                            Modifier.width(120.dp)
+                        ) { onPlay(m, if (m.type == ContentType.SERIES) lib.episodesOf(m) else newItems) }
+                    }
+                }
+            }
+        }
         if (resume.isNotEmpty()) {
             item { SectionHeader("\u25B6", "İzlemeye devam et") }
             item {

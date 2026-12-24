@@ -56,6 +56,10 @@ object M3uParser {
         return m.groupValues[1].split(',').firstOrNull { it.isNotBlank() }?.trim() ?: ""
     }
 
+    private val adultRegex = Regex("xxx|adult|porn|\\+18|18\\+|erotik|yetişkin", RegexOption.IGNORE_CASE)
+
+    fun isAdult(c: Channel): Boolean = adultRegex.containsMatchIn(c.group) || adultRegex.containsMatchIn(c.name)
+
     fun classify(name: String, url: String, group: String): ContentType {
         val u = url.lowercase().substringBefore('?')
         val g = group.lowercase()
