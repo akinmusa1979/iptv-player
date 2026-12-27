@@ -44,6 +44,8 @@ fun ChannelRow(ch: Channel, subtitle: String, fav: Boolean, onClick: () -> Unit,
     )
 }
 
+var onHideGroup: ((String) -> Unit)? = null
+
 @Composable
 fun GroupChips(groups: List<String>, selected: String?, onSelect: (String?) -> Unit) {
     LazyRow(
@@ -53,6 +55,12 @@ fun GroupChips(groups: List<String>, selected: String?, onSelect: (String?) -> U
         item { FilterChip(selected = selected == null, onClick = { onSelect(null) }, label = { Text("Tümü") }) }
         items(groups) { g ->
             FilterChip(selected = selected == g, onClick = { onSelect(g) }, label = { Text(g) })
+        }
+        if (selected != null && onHideGroup != null) {
+            item {
+                AssistChip(onClick = { val g = selected; onSelect(null); onHideGroup?.invoke(g) },
+                    label = { Text("\uD83D\uDE48 Bu kategoriyi gizle") })
+            }
         }
     }
 }

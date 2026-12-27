@@ -136,6 +136,17 @@ fun SettingsDialog(
                         label = { Text("Gizlemeyi kapatmak için PIN") }, singleLine = true,
                         modifier = Modifier.fillMaxWidth())
                 }
+                if (prefs.hiddenGroups.isNotEmpty()) {
+                    OutlinedButton(onClick = {
+                        if (prefs.pin.isEmpty() || unlock == prefs.pin) { prefs.hiddenGroups = emptySet(); unlock = "" }
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Gizlenen ${prefs.hiddenGroups.size} kategoriyi göster" + if (prefs.pin.isNotEmpty()) " (PIN gerekir)" else "")
+                    }
+                    if (prefs.pin.isNotEmpty() && !hideAdult) {
+                        OutlinedTextField(value = unlock, onValueChange = { unlock = it },
+                            label = { Text("PIN") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    }
+                }
                 OutlinedTextField(value = pin, onValueChange = { pin = it },
                     label = { Text("Ebeveyn PIN (boş = kapalı)") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth())

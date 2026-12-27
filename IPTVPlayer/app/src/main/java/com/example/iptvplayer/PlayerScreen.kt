@@ -131,7 +131,7 @@ fun PlayerScreen(
     var hud by remember { mutableStateOf<String?>(null) }
     var pv by remember { mutableStateOf<PlayerView?>(null) }
 
-    val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+    val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 2f, 2.5f, 3f)
     val sleepSteps = listOf(0, 15, 30, 60, 90)
     val resizeModes = listOf(
         AspectRatioFrameLayout.RESIZE_MODE_FIT to "Sığdır",
@@ -393,6 +393,7 @@ fun PlayerScreen(
                     if (!isLive) {
                         Pill("\u23EA 10") { seekBy(-10_000L) }
                         Pill("10 \u23E9") { seekBy(10_000L) }
+                        Pill("30 \u23E9") { seekBy(30_000L) }
                         Pill(speeds[speedIdx].toString().removeSuffix(".0") + "x") {
                             speedIdx = (speedIdx + 1) % speeds.size
                             exo.setPlaybackSpeed(speeds[speedIdx])

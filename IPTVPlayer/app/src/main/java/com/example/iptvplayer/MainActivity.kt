@@ -117,8 +117,12 @@ fun App() {
     var hideAdult by remember { mutableStateOf(prefs.hideAdult) }
     var newUrls by remember { mutableStateOf(prefs.newUrls) }
 
-    val visible = remember(channels, hideAdult) {
-        if (hideAdult) channels.filterNot { M3uParser.isAdult(it) } else channels
+    var hiddenTick by remember { mutableStateOf(0) }
+    SideEffect { onHideGroup = { g -> prefs.hiddenGroups = prefs.hiddenGroups + g; hiddenTick++ } }
+    val visible = remember(channels, hideAdult, hiddenTick) {
+        val hg = prefs.hiddenGroups
+        val base = if (hideAdult) channels.filterNot { M3uParser.isAdult(it) } else channels
+        if (hg.isEmpty()) base else base.filterNot { it.group in hg }
     }
     val lib = remember(visible) { Library(visible) }
     val newItems = remember(lib, newUrls) { lib.all.filter { it.url in newUrls }.take(30) }
@@ -495,7 +499,7 @@ fun App() {
             onRefresh = { refreshNow() },
             onBackup = { backupLauncher.launch("iptv-yedek.json") },
             onRestore = { restoreLauncher.launch(arrayOf("*/*")) },
-            onSaved = { epgTick++; hideAdult = prefs.hideAdult },
+            onSaved = { epgTick++; hideAdult = prefs.hideAdult; hiddenTick++ },
             onDismiss = { showSettings = false }
         )
     }

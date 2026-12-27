@@ -51,6 +51,10 @@ class Prefs(ctx: Context) {
         get() = sp.getString("m3uEpg", "") ?: ""
         set(v) { sp.edit().putString("m3uEpg", v.trim()).apply() }
 
+    var hiddenGroups: Set<String>
+        get() = (sp.getString("hiddenGroups", "") ?: "").split("\n").filter { it.isNotBlank() }.toSet()
+        set(v) { sp.edit().putString("hiddenGroups", v.joinToString("\n")).apply() }
+
     var pin: String
         get() = sp.getString("pin", "") ?: ""
         set(v) { sp.edit().putString("pin", v.trim()).apply() }
