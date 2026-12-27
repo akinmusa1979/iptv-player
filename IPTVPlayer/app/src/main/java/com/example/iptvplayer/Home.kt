@@ -30,8 +30,8 @@ fun TopBar(onRefresh: () -> Unit, onFav: () -> Unit, onSettings: () -> Unit) {
         Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("IPTV ", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 26.sp)
-        Text("Oynatıcı", color = Ui.accent, fontWeight = FontWeight.Bold, fontSize = 26.sp)
+        Text("Musa ", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 26.sp)
+        Text("IPTV", color = Ui.accent, fontWeight = FontWeight.Bold, fontSize = 26.sp)
         Spacer(Modifier.weight(1f))
         IconButton(onClick = onRefresh) { Text("\u27F3", fontSize = 26.sp, color = Color.White) }
         IconButton(onClick = onFav) { Text("\u2661", fontSize = 26.sp, color = Color.White) }

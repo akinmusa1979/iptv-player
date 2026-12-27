@@ -111,6 +111,15 @@ fun FolderDialog(folder: Folder, onDismiss: () -> Unit, onPick: (Channel) -> Uni
 
 private val prefixRe = Regex("^[\\[|(\\s]*([A-Za-z0-9 ]{1,10}?)\\s*[\\]|)]\\s*[-:]?\\s*(.+)$")
 
+private val smartDefs = listOf(
+    "\u26BD Spor" to Regex("spor|sport|bein|nba|nfl|nhl|mlb|football|futbol|soccer|dazn|tivibu spor|s sport|eurosport|ufc|wwe|f1|tennis|golf"),
+    "\uD83D\uDCF0 Haber" to Regex("haber|news|cnn|bbc|ntv|a haber|tgrt|halk tv|sözcü|sozcu"),
+    "\uD83C\uDFAC Sinema / Dizi" to Regex("sinema|cinema|movie|film|dizi|series|hbo|cine"),
+    "\uD83D\uDC76 Çocuk" to Regex("çocuk|cocuk|kids|child|cartoon|disney|nick|trt çocuk|minika"),
+    "\uD83C\uDFB5 Müzik" to Regex("müzik|muzik|music|mtv|kral|power|number1"),
+    "\uD83C\uDF0D Belgesel" to Regex("belgesel|documentary|discovery|nat geo|national geographic|history|animal")
+)
+
 private data class Cat(val group: String, val prefix: String, val label: String, val count: Int)
 
 private fun buildCats(items: List<Channel>): List<Cat> {
@@ -135,7 +144,7 @@ private fun CatRow(title: String, count: Int, onClick: () -> Unit) {
 
 /** Kategori klasörleri: önce ülke/önek (TR, US...), sonra kategori, sonra içerik. */
 @Composable
-private fun CategoryTree(items: List<Channel>, leaf: @Composable (List<Channel>) -> Unit) {
+private fun CategoryTree(items: List<Channel>, smart: Boolean = false, leaf: @Composable (List<Channel>) -> Unit) {
     var prefix by remember { mutableStateOf<String?>(null) }
     var group by remember { mutableStateOf<String?>(null) }
     val cats = remember(items) { buildCats(items) }
@@ -172,14 +181,15 @@ private fun CategoryTree(items: List<Channel>, leaf: @Composable (List<Channel>)
     }
     val p = prefix
     if (p != null) {
-        val inP = (byPrefix[p] ?: emptyList()).let { l -> if (groupAlpha) l.sortedBy { it.label.lowercase() } else l }
+        val sm = smartDefs.firstOrNull { it.first == p }?.second
+        val inP = (if (sm != null) cats.filter { sm.containsMatchIn((it.label + " " + it.prefix).lowercase()) } else (byPrefix[p] ?: emptyList())).let { l -> (if (groupAlpha) l.sortedBy { it.label.lowercase() } else l).sortedBy { if (it.prefix == "TR") 0 else 1 } }
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { prefix = null }) { Text("\u2190 Geri") }
                 Text(p, style = MaterialTheme.typography.titleMedium)
             }
             LazyColumn(Modifier.fillMaxSize()) {
-                items(inP) { c -> CatRow(c.label, c.count) { group = c.group } }
+                items(inP) { c -> CatRow(if (sm != null && c.prefix.isNotEmpty()) "${c.prefix} · ${c.label}" else c.label, c.count) { group = c.group } }
             }
         }
         return
@@ -187,13 +197,21 @@ private fun CategoryTree(items: List<Channel>, leaf: @Composable (List<Channel>)
     // Üst seviye: birden çok kategorisi olan önekler klasör, diğerleri doğrudan kategori.
     val prefixFolders = remember(byPrefix, sortedCats) {
         byPrefix.filter { it.key.isNotEmpty() && it.value.size >= 2 }.map { (k, v) -> k to v.sumOf { it.count } }
-            .let { l -> if (groupAlpha) l.sortedBy { it.first } else l }
+            .let { l -> (if (groupAlpha) l.sortedBy { it.first } else l).sortedBy { if (it.first == "TR") 0 else 1 } }
     }
     val direct = remember(sortedCats, prefixFolders) {
         val pf = prefixFolders.map { it.first }.toSet()
         sortedCats.filter { it.prefix !in pf }
     }
+    val smartRows = remember(cats, smart) {
+        if (!smart) emptyList()
+        else smartDefs.mapNotNull { (name, re) ->
+            val n = cats.filter { re.containsMatchIn((it.label + " " + it.prefix).lowercase()) }.sumOf { it.count }
+            if (n > 0) name to n else null
+        }
+    }
     LazyColumn(Modifier.fillMaxSize()) {
+        items(smartRows) { (k, n) -> CatRow(k, n) { prefix = k } }
         items(prefixFolders) { (k, n) -> CatRow(k, n) { prefix = k } }
         items(direct) { c -> CatRow(if (c.prefix.isNotEmpty()) "${c.prefix} · ${c.label}" else c.label, c.count) { group = c.group } }
     }
@@ -208,7 +226,7 @@ fun LiveScreen(
     onFolder: (Folder, List<Channel>) -> Unit,
     onFav: (Channel) -> Unit
 ) {
-    CategoryTree(live) { shown ->
+    CategoryTree(live, smart = true) { shown ->
         val folders = remember(shown) { Grouping.fold(shown) }
         val queue = remember(folders) { folders.map { it.items[0] } }
         LazyColumn(Modifier.fillMaxSize()) {
