@@ -97,6 +97,7 @@ fun SettingsDialog(
     var pass by remember { mutableStateOf(prefs.password) }
     var epgUrl by remember { mutableStateOf(prefs.epgUrl) }
     var hideAdult by remember { mutableStateOf(prefs.hideAdult) }
+    var alpha by remember { mutableStateOf(prefs.groupAlpha) }
     var pin by remember { mutableStateOf(prefs.pin) }
     var unlock by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf(prefs.refreshMode) }
@@ -124,6 +125,11 @@ fun SettingsDialog(
                     FilterChip(selected = mode == 0, onClick = { mode = 0 }, label = { Text("Her açılışta") })
                     FilterChip(selected = mode == 1, onClick = { mode = 1 }, label = { Text("Günde bir") })
                     FilterChip(selected = mode == 2, onClick = { mode = 2 }, label = { Text("Elle") })
+                }
+                Text("Kategori sırası", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(selected = alpha, onClick = { alpha = true }, label = { Text("A-Z") })
+                    FilterChip(selected = !alpha, onClick = { alpha = false }, label = { Text("Listedeki sıra") })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Yetişkin içerik gruplarını gizle", modifier = Modifier.weight(1f))
@@ -187,6 +193,7 @@ fun SettingsDialog(
                 prefs.epgUrl = epgUrl
                 prefs.hideAdult = hideAdult
                 prefs.pin = pin
+                prefs.groupAlpha = alpha
                 prefs.refreshMode = mode
                 onSaved()
                 onDismiss()

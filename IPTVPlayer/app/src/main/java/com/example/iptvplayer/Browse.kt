@@ -44,6 +44,7 @@ fun ChannelRow(ch: Channel, subtitle: String, fav: Boolean, onClick: () -> Unit,
     )
 }
 
+var groupAlpha: Boolean = true
 var onHideGroup: ((String) -> Unit)? = null
 
 @Composable
@@ -118,7 +119,7 @@ fun LiveScreen(
     onFav: (Channel) -> Unit
 ) {
     var group by remember { mutableStateOf<String?>(null) }
-    val groups = remember(live) { live.map { it.group }.distinct().sorted() }
+    val groups = remember(live) { live.map { it.group }.distinct().let { if (groupAlpha) it.sorted() else it } }
     val shown = remember(live, group) { if (group == null) live else live.filter { it.group == group } }
     val folders = remember(shown) { Grouping.fold(shown) }
     val queue = remember(folders) { folders.map { it.items[0] } }
@@ -141,7 +142,7 @@ fun LiveScreen(
 @Composable
 fun MoviesScreen(movies: List<Channel>, onFolder: (Folder, List<Channel>) -> Unit) {
     var group by remember { mutableStateOf<String?>(null) }
-    val groups = remember(movies) { movies.map { it.group }.distinct().sorted() }
+    val groups = remember(movies) { movies.map { it.group }.distinct().let { if (groupAlpha) it.sorted() else it } }
     val shown = remember(movies, group) { if (group == null) movies else movies.filter { it.group == group } }
     val folders = remember(shown) { Grouping.fold(shown) }
     val queue = remember(folders) { folders.map { it.items[0] } }

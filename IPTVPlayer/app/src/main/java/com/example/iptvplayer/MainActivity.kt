@@ -118,7 +118,7 @@ fun App() {
     var newUrls by remember { mutableStateOf(prefs.newUrls) }
 
     var hiddenTick by remember { mutableStateOf(0) }
-    SideEffect { onHideGroup = { g -> prefs.hiddenGroups = prefs.hiddenGroups + g; hiddenTick++ } }
+    SideEffect { groupAlpha = prefs.groupAlpha; onHideGroup = { g -> prefs.hiddenGroups = prefs.hiddenGroups + g; hiddenTick++ } }
     val visible = remember(channels, hideAdult, hiddenTick) {
         val hg = prefs.hiddenGroups
         val base = if (hideAdult) channels.filterNot { M3uParser.isAdult(it) } else channels
