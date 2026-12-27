@@ -138,7 +138,9 @@ fun App() {
         if (url.isNotBlank() && channels.any { it.tvgId.isNotBlank() }) {
             epg = try {
                 withContext(Dispatchers.IO) { Epg.load(ctx, url) }
-            } catch (e: Exception) {
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
                 emptyMap()
             }
         }
@@ -204,15 +206,21 @@ fun App() {
         prefs.favorites = favs
     }
 
-    fun importPlaylist(silent: Boolean = false, reader: () -> String) {
+    fun importPlaylist(silent: Boolean = false, reader: (java.io.File) -> Unit) {
         scope.launch {
             loading = true
             try {
-                val text = withContext(Dispatchers.IO) { reader() }
-                val list = withContext(Dispatchers.Default) { M3uParser.parse(text) }
-                if (list.isEmpty()) error("Listede kanal bulunamadı")
-                withContext(Dispatchers.IO) { PlaylistStore.save(ctx, text) }
-                prefs.m3uEpg = M3uParser.epgUrl(text)
+                val tmp = PlaylistStore.tmp(ctx)
+                val list = withContext(Dispatchers.IO) {
+                    if (tmp.exists()) tmp.delete()
+                    reader(tmp)
+                    M3uParser.parseFile(tmp)
+                }
+                if (list.isEmpty()) error("Listede kanal bulunamadı. Bağlantıyı/giriş bilgilerini kontrol edin.")
+                withContext(Dispatchers.IO) {
+                    prefs.m3uEpg = M3uParser.epgUrlOfFile(tmp)
+                    PlaylistStore.commit(ctx)
+                }
 
                 // Önceki listeye göre yeni eklenenleri bul.
                 val before = channels.map { it.url }.toHashSet()
@@ -232,8 +240,12 @@ fun App() {
                         Toast.LENGTH_LONG
                     ).show()
                 }
-            } catch (e: Exception) {
-                if (!silent) Toast.makeText(ctx, "Hata: ${e.message}", Toast.LENGTH_LONG).show()
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                loading = false
+                throw e
+            } catch (e: Throwable) {
+                val msg = if (e is OutOfMemoryError) "Liste çok büyük, bellek yetmedi" else (e.message ?: e.javaClass.simpleName)
+                Toast.makeText(ctx, (if (silent) "Otomatik güncelleme başarısız: " else "Hata: ") + msg, Toast.LENGTH_LONG).show()
             }
             loading = false
         }
@@ -248,7 +260,7 @@ fun App() {
                 Toast.LENGTH_LONG
             ).show()
         } else {
-            importPlaylist { fetchText(url) }
+            importPlaylist { f -> downloadTo(url, f) }
         }
     }
 
@@ -289,8 +301,8 @@ fun App() {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             prefs.playlistUrl = ""
-            importPlaylist {
-                ctx.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
+            importPlaylist { f ->
+                ctx.contentResolver.openInputStream(uri)!!.use { i -> f.outputStream().use { o -> i.copyTo(o) } }
             }
         }
     }
@@ -300,8 +312,12 @@ fun App() {
         loading = true
         val cached = withContext(Dispatchers.IO) { PlaylistStore.loadCached(ctx) }
         if (cached != null) {
-            prefs.m3uEpg = M3uParser.epgUrl(cached)
-            channels = withContext(Dispatchers.Default) { M3uParser.parse(cached) }
+            try {
+                prefs.m3uEpg = withContext(Dispatchers.IO) { M3uParser.epgUrlOfFile(cached) }
+                channels = withContext(Dispatchers.Default) { M3uParser.parseFile(cached) }
+            } catch (e: Throwable) {
+                Toast.makeText(ctx, "Kayıtlı liste okunamadı, yeniden yükleniyor", Toast.LENGTH_LONG).show()
+            }
         }
         loading = false
         if (channels.isEmpty()) showSource = true
@@ -311,8 +327,8 @@ fun App() {
             1 -> System.currentTimeMillis() - prefs.lastUpdate > 24 * 3600_000L
             else -> false
         }
-        if (url.isNotBlank() && cached != null && due) {
-            importPlaylist(silent = true) { fetchText(url) }
+        if (url.isNotBlank() && (cached == null || channels.isEmpty() || due)) {
+            importPlaylist(silent = true) { f -> downloadTo(url, f) }
         }
     }
 
@@ -488,7 +504,7 @@ fun App() {
             onPickFile = { picker.launch(arrayOf("*/*")) },
             onLoadUrl = { url ->
                 prefs.playlistUrl = url
-                importPlaylist { fetchText(url) }
+                importPlaylist { f -> downloadTo(url, f) }
             }
         )
     }
@@ -516,4 +532,27 @@ internal fun fetchText(url: String): String {
     } finally {
         conn.disconnect()
     }
+}
+
+internal fun downloadTo(url: String, dest: java.io.File) {
+    var last: Throwable? = null
+    repeat(2) {
+        try {
+            val conn = URL(url).openConnection() as HttpURLConnection
+            conn.connectTimeout = 20_000
+            conn.readTimeout = 90_000
+            conn.instanceFollowRedirects = true
+            conn.setRequestProperty("User-Agent", "VLC/3.0.20 LibVLC/3.0.20")
+            try {
+                if (conn.responseCode !in 200..299) error("Sunucu yanıtı: HTTP ${conn.responseCode}")
+                conn.inputStream.use { i -> dest.outputStream().use { o -> i.copyTo(o) } }
+                return
+            } finally {
+                conn.disconnect()
+            }
+        } catch (e: Throwable) {
+            last = e
+        }
+    }
+    throw last ?: IllegalStateException("İndirilemedi")
 }

@@ -60,7 +60,7 @@ object Epg {
             val t = s.trim()
             return try {
                 (if (t.length > 14) fmtTz.parse(t) else fmtLocal.parse(t))?.time ?: 0L
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 0L
             }
         }

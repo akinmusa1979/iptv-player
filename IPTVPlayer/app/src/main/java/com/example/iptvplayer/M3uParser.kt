@@ -130,14 +130,25 @@ object M3uParser {
         return ContentType.LIVE
     }
 
-    fun parse(text: String): List<Channel> {
+    fun parse(text: String): List<Channel> = parseLines(text.lineSequence())
+
+    fun parseFile(f: java.io.File): List<Channel> =
+        f.bufferedReader().use { parseLines(it.lineSequence()) }
+
+    fun epgUrlOfFile(f: java.io.File): String =
+        f.bufferedReader().use { r ->
+            val head = r.lineSequence().take(3).joinToString("\n")
+            epgUrl(head)
+        }
+
+    fun parseLines(lines: Sequence<String>): List<Channel> {
         val out = ArrayList<Channel>()
         var name: String? = null
         var group = ""
         var logo: String? = null
         var tvgId = ""
 
-        for (raw in text.lineSequence()) {
+        for (raw in lines) {
             val line = raw.trim().removePrefix("\uFEFF")
             if (line.isEmpty()) continue
 

@@ -33,10 +33,16 @@ fun SourceDialog(
     onLoadUrl: (String) -> Unit
 ) {
     var url by remember { mutableStateOf(initialUrl) }
-    var xtream by remember { mutableStateOf(false) }
-    var host by remember { mutableStateOf("") }
-    var xUser by remember { mutableStateOf("") }
-    var xPass by remember { mutableStateOf("") }
+    val isX = remember { initialUrl.contains("get.php?") && initialUrl.contains("username=") }
+    val px = remember {
+        if (isX) runCatching { android.net.Uri.parse(initialUrl) }.getOrNull() else null
+    }
+    var xtream by remember { mutableStateOf(px != null) }
+    var host by remember {
+        mutableStateOf(px?.let { "${it.scheme}://${it.encodedAuthority}" } ?: "")
+    }
+    var xUser by remember { mutableStateOf(px?.getQueryParameter("username") ?: "") }
+    var xPass by remember { mutableStateOf(px?.getQueryParameter("password") ?: "") }
     AlertDialog(
         onDismissRequest = { if (canDismiss) onDismiss() },
         title = { Text("M3U listesi") },
@@ -73,7 +79,7 @@ fun SourceDialog(
             TextButton(onClick = {
                 if (xtream) {
                     val h = host.trim().trimEnd('/').let { if (it.startsWith("http")) it else "http://$it" }
-                    onLoadUrl("$h/get.php?username=${xUser.trim()}&password=${xPass.trim()}&type=m3u_plus&output=ts")
+                    onLoadUrl("$h/get.php?username=${android.net.Uri.encode(xUser.trim())}&password=${android.net.Uri.encode(xPass.trim())}&type=m3u_plus&output=ts")
                 } else onLoadUrl(url.trim())
             }, enabled = if (xtream) host.isNotBlank() && xUser.isNotBlank() && xPass.isNotBlank() else url.isNotBlank()) { Text("Yükle") }
         },

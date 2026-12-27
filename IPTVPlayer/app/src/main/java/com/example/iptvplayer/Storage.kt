@@ -69,7 +69,7 @@ class Prefs(ctx: Context) {
 
     /** 0 = her açılışta, 1 = günde bir, 2 = yalnızca elle */
     var refreshMode: Int
-        get() = sp.getInt("refreshMode", 0)
+        get() = sp.getInt("refreshMode", 1)
         set(v) { sp.edit().putInt("refreshMode", v).apply() }
 
     var lastUpdate: Long
@@ -104,8 +104,19 @@ object PlaylistStore {
 
     fun save(ctx: Context, text: String) = file(ctx).writeText(text)
 
-    fun loadCached(ctx: Context): String? =
-        file(ctx).takeIf { it.exists() }?.readText()
+    fun main(ctx: Context): File = file(ctx)
+    fun tmp(ctx: Context): File = File(ctx.filesDir, "playlist.tmp")
+
+    /** Geçici dosyayı asıl liste yapar (indirme/ayrıştırma başarılıysa). */
+    fun commit(ctx: Context) {
+        val t = tmp(ctx)
+        val m = file(ctx)
+        if (m.exists()) m.delete()
+        if (!t.renameTo(m)) { t.copyTo(m, overwrite = true); t.delete() }
+    }
+
+    fun loadCached(ctx: Context): File? =
+        file(ctx).takeIf { it.exists() && it.length() > 0 }
 }
 
 /** Ayarları, favorileri ve geçmişi dosyaya yedekler / geri yükler (şifreler yedeğe girmez). */
