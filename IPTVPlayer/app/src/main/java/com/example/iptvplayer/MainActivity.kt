@@ -492,6 +492,8 @@ fun App() {
                         onQuery = { query = it },
                         favs = favs,
                         onPlay = { ch, list -> play(ch, list) },
+                        onFolder = { f, q -> openFolderOrPlay(f, q) },
+                        onOpenShow = { openShow = it; openSeason = null },
                         onFav = { toggleFav(it) }
                     )
                 }

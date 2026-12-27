@@ -109,6 +109,96 @@ fun FolderDialog(folder: Folder, onDismiss: () -> Unit, onPick: (Channel) -> Uni
     )
 }
 
+private val prefixRe = Regex("^[\\[|(\\s]*([A-Za-z0-9 ]{1,10}?)\\s*[\\]|)]\\s*[-:]?\\s*(.+)$")
+
+private data class Cat(val group: String, val prefix: String, val label: String, val count: Int)
+
+private fun buildCats(items: List<Channel>): List<Cat> {
+    val counts = LinkedHashMap<String, Int>()
+    for (c in items) counts[c.group] = (counts[c.group] ?: 0) + 1
+    return counts.map { (g, n) ->
+        val m = prefixRe.find(g)
+        if (m != null) Cat(g, m.groupValues[1].trim().uppercase(), m.groupValues[2].trim(), n)
+        else Cat(g, "", g, n)
+    }
+}
+
+@Composable
+private fun CatRow(title: String, count: Int, onClick: () -> Unit) {
+    ListItem(
+        modifier = Modifier.clickable(onClick = onClick),
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        headlineContent = { Text("\uD83D\uDCC1 $title", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold) },
+        trailingContent = { Text("$count") }
+    )
+}
+
+/** Kategori klasörleri: önce ülke/önek (TR, US...), sonra kategori, sonra içerik. */
+@Composable
+private fun CategoryTree(items: List<Channel>, leaf: @Composable (List<Channel>) -> Unit) {
+    var prefix by remember { mutableStateOf<String?>(null) }
+    var group by remember { mutableStateOf<String?>(null) }
+    val cats = remember(items) { buildCats(items) }
+    val byPrefix = remember(cats) { cats.groupBy { it.prefix } }
+    val sortedCats = remember(cats) { if (groupAlpha) cats.sortedBy { it.label.lowercase() } else cats }
+
+    androidx.activity.compose.BackHandler(enabled = group != null || prefix != null) {
+        if (group != null) group = null else prefix = null
+    }
+
+    if (items.isEmpty()) {
+        Text("Bu bölümde içerik yok.", modifier = Modifier.padding(16.dp))
+        return
+    }
+    val g = group
+    if (g != null) {
+        val list = remember(items, g) { items.filter { it.group == g } }
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { group = null }) { Text("\u2190 Geri") }
+                Text(
+                    cats.firstOrNull { it.group == g }?.label ?: g,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (onHideGroup != null) {
+                    TextButton(onClick = { group = null; onHideGroup?.invoke(g) }) { Text("\uD83D\uDE48 Gizle") }
+                }
+            }
+            leaf(list)
+        }
+        return
+    }
+    val p = prefix
+    if (p != null) {
+        val inP = (byPrefix[p] ?: emptyList()).let { l -> if (groupAlpha) l.sortedBy { it.label.lowercase() } else l }
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { prefix = null }) { Text("\u2190 Geri") }
+                Text(p, style = MaterialTheme.typography.titleMedium)
+            }
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(inP) { c -> CatRow(c.label, c.count) { group = c.group } }
+            }
+        }
+        return
+    }
+    // Üst seviye: birden çok kategorisi olan önekler klasör, diğerleri doğrudan kategori.
+    val prefixFolders = remember(byPrefix, sortedCats) {
+        byPrefix.filter { it.key.isNotEmpty() && it.value.size >= 2 }.map { (k, v) -> k to v.sumOf { it.count } }
+            .let { l -> if (groupAlpha) l.sortedBy { it.first } else l }
+    }
+    val direct = remember(sortedCats, prefixFolders) {
+        val pf = prefixFolders.map { it.first }.toSet()
+        sortedCats.filter { it.prefix !in pf }
+    }
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(prefixFolders) { (k, n) -> CatRow(k, n) { prefix = k } }
+        items(direct) { c -> CatRow(if (c.prefix.isNotEmpty()) "${c.prefix} · ${c.label}" else c.label, c.count) { group = c.group } }
+    }
+}
+
 @Composable
 fun LiveScreen(
     live: List<Channel>,
@@ -118,13 +208,9 @@ fun LiveScreen(
     onFolder: (Folder, List<Channel>) -> Unit,
     onFav: (Channel) -> Unit
 ) {
-    var group by remember { mutableStateOf<String?>(null) }
-    val groups = remember(live) { live.map { it.group }.distinct().let { if (groupAlpha) it.sorted() else it } }
-    val shown = remember(live, group) { if (group == null) live else live.filter { it.group == group } }
-    val folders = remember(shown) { Grouping.fold(shown) }
-    val queue = remember(folders) { folders.map { it.items[0] } }
-    Column(Modifier.fillMaxSize()) {
-        GroupChips(groups, group) { group = it }
+    CategoryTree(live) { shown ->
+        val folders = remember(shown) { Grouping.fold(shown) }
+        val queue = remember(folders) { folders.map { it.items[0] } }
         LazyColumn(Modifier.fillMaxSize()) {
             items(folders) { f ->
                 val first = f.items[0]
@@ -141,34 +227,24 @@ fun LiveScreen(
 
 @Composable
 fun MoviesScreen(movies: List<Channel>, onFolder: (Folder, List<Channel>) -> Unit) {
-    var group by remember { mutableStateOf<String?>(null) }
-    val groups = remember(movies) { movies.map { it.group }.distinct().let { if (groupAlpha) it.sorted() else it } }
-    val shown = remember(movies, group) { if (group == null) movies else movies.filter { it.group == group } }
-    val folders = remember(shown) { Grouping.fold(shown) }
-    val queue = remember(folders) { folders.map { it.items[0] } }
-    Column(Modifier.fillMaxSize()) {
-        if (movies.isNotEmpty()) {
+    CategoryTree(movies) { shown ->
+        val folders = remember(shown) { Grouping.fold(shown) }
+        val queue = remember(folders) { folders.map { it.items[0] } }
+        Column(Modifier.fillMaxSize()) {
             OutlinedButton(
                 onClick = { val f = folders.randomOrNull(); if (f != null) onFolder(f, queue) },
-                modifier = Modifier.padding(start = 16.dp, top = 8.dp)
+                modifier = Modifier.padding(start = 16.dp, top = 4.dp)
             ) { Text("\uD83C\uDFB2 Bana bir film seç") }
-        }
-        GroupChips(groups, group) { group = it }
-        if (movies.isEmpty()) {
-            Text("Listede film bulunamadı.", modifier = Modifier.padding(16.dp))
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(110.dp),
-            contentPadding = PaddingValues(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            items(folders) { f ->
-                PosterCard(
-                    f.title, f.logo,
-                    badge = if (f.items.size > 1) "${f.items.size}" else null
-                ) { onFolder(f, queue) }
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(110.dp),
+                contentPadding = PaddingValues(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(folders) { f ->
+                    PosterCard(f.title, f.logo, badge = if (f.items.size > 1) "${f.items.size}" else null) { onFolder(f, queue) }
+                }
             }
         }
     }
@@ -293,12 +369,24 @@ fun SearchScreen(
     onQuery: (String) -> Unit,
     favs: Set<String>,
     onPlay: (Channel, List<Channel>) -> Unit,
+    onFolder: (Folder, List<Channel>) -> Unit,
+    onOpenShow: (Show) -> Unit,
     onFav: (Channel) -> Unit
 ) {
-    val results = remember(lib, query) {
-        if (query.trim().length < 2) emptyList()
-        else lib.all.filter { it.name.contains(query.trim(), ignoreCase = true) }.take(300)
+    val q = query.trim()
+    val shows = remember(lib, q) {
+        if (q.length < 2) emptyList() else lib.shows.filter { it.name.contains(q, ignoreCase = true) }.take(100)
     }
+    val movieFolders = remember(lib, q) {
+        if (q.length < 2) emptyList()
+        else Grouping.fold(lib.movies.filter { it.name.contains(q, ignoreCase = true) }.take(600)).take(100)
+    }
+    val liveFolders = remember(lib, q) {
+        if (q.length < 2) emptyList()
+        else Grouping.fold(lib.live.filter { it.name.contains(q, ignoreCase = true) }.take(600)).take(100)
+    }
+    val movieQueue = remember(movieFolders) { movieFolders.map { it.items[0] } }
+    val liveQueue = remember(liveFolders) { liveFolders.map { it.items[0] } }
     Column(Modifier.fillMaxSize()) {
         OutlinedTextField(
             value = query,
@@ -308,15 +396,42 @@ fun SearchScreen(
             modifier = Modifier.fillMaxWidth().padding(16.dp)
         )
         LazyColumn(Modifier.fillMaxSize()) {
-            items(results) { ch ->
-                ChannelRow(
-                    ch, typeLabel(ch), ch.url in favs,
-                    { onPlay(ch, if (ch.type == ContentType.SERIES) lib.episodesOf(ch) else results) },
-                    { onFav(ch) }
-                )
+            if (shows.isNotEmpty()) {
+                item { SectionLabel("Diziler") }
+                items(shows) { s ->
+                    FolderRow(Folder(s.name, s.episodes), "Dizi · ${s.seasons.size} sezon · ${s.unique.size} bölüm") { onOpenShow(s) }
+                }
+            }
+            if (movieFolders.isNotEmpty()) {
+                item { SectionLabel("Filmler") }
+                items(movieFolders) { f ->
+                    if (f.items.size == 1) {
+                        ChannelRow(f.items[0], "Film", f.items[0].url in favs, { onPlay(f.items[0], movieQueue) }, { onFav(f.items[0]) })
+                    } else {
+                        FolderRow(f, "Film · ${f.items.size} kaynak") { onFolder(f, movieQueue) }
+                    }
+                }
+            }
+            if (liveFolders.isNotEmpty()) {
+                item { SectionLabel("Canlı kanallar") }
+                items(liveFolders) { f ->
+                    if (f.items.size == 1) {
+                        ChannelRow(f.items[0], f.items[0].group, f.items[0].url in favs, { onPlay(f.items[0], liveQueue) }, { onFav(f.items[0]) })
+                    } else {
+                        FolderRow(f, "Canlı · ${f.items.size} kaynak") { onFolder(f, liveQueue) }
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text, style = MaterialTheme.typography.titleSmall, color = Ui.accent,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+    )
 }
 
 @Composable
