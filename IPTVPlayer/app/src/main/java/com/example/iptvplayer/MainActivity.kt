@@ -119,12 +119,31 @@ fun App() {
 
     var hiddenTick by remember { mutableStateOf(0) }
     SideEffect { groupAlpha = prefs.groupAlpha; onHideGroup = { g -> prefs.hiddenGroups = prefs.hiddenGroups + g; hiddenTick++ } }
-    val visible = remember(channels, hideAdult, hiddenTick) {
-        val hg = prefs.hiddenGroups
-        val base = if (hideAdult) channels.filterNot { M3uParser.isAdult(it) } else channels
-        if (hg.isEmpty()) base else base.filterNot { it.group in hg }
+    var visible by remember { mutableStateOf<List<Channel>>(emptyList()) }
+    var lib by remember { mutableStateOf(Library(emptyList())) }
+    var building by remember { mutableStateOf(false) }
+    LaunchedEffect(channels, hideAdult, hiddenTick) {
+        building = true
+        try {
+            val hg = prefs.hiddenGroups
+            val hide = hideAdult
+            val src = channels
+            val (v, l) = withContext(Dispatchers.Default) {
+                val base = if (hide) src.filterNot { M3uParser.isAdult(it) } else src
+                val vv = if (hg.isEmpty()) base else base.filterNot { it.group in hg }
+                val ll = Library(vv)
+                ll.movieFolders
+                vv to ll
+            }
+            visible = v
+            lib = l
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Toast.makeText(ctx, "Liste hazırlanamadı: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+        building = false
     }
-    val lib = remember(visible) { Library(visible) }
     val newItems = remember(lib, newUrls) { lib.all.filter { it.url in newUrls }.take(30) }
 
     LaunchedEffect(current) {
@@ -476,7 +495,7 @@ fun App() {
                         onFav = { toggleFav(it) }
                     )
                 }
-                if (loading) {
+                if (loading || building) {
                     LinearProgressIndicator(
                         Modifier.fillMaxWidth().align(Alignment.TopCenter)
                     )
