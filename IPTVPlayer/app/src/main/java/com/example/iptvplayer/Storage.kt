@@ -69,15 +69,8 @@ class Prefs(ctx: Context) {
 
     /** 0 = her açılışta, 1 = günde bir, 2 = yalnızca elle */
     var refreshMode: Int
-        get() = sp.getInt("refreshMode", 2)
+        get() = sp.getInt("refreshMode", 1)
         set(v) { sp.edit().putInt("refreshMode", v).apply() }
-
-    /** Eski sürümlerde seçilmiş otomatik güncelleme tek seferlik "elle" moduna alınır. */
-    fun migrateManualRefresh() {
-        if (!sp.getBoolean("manualMigrated", false)) {
-            sp.edit().putInt("refreshMode", 2).putBoolean("manualMigrated", true).apply()
-        }
-    }
 
     var lastUpdate: Long
         get() = sp.getLong("lastUpdate", 0L)
