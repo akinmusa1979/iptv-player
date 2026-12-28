@@ -236,6 +236,12 @@ fun App() {
                     reader(tmp)
                     M3uParser.parseFile(tmp)
                 }
+                if (lastDownloadPartial) {
+                    if (PlaylistStore.main(ctx).let { it.exists() && it.length() > tmp.length() }) {
+                        error("Sunucu bağlantıyı kesti; eski tam liste korundu. Biraz sonra tekrar deneyin.")
+                    }
+                    Toast.makeText(ctx, "Sunucu bağlantıyı kesti, liste eksik indi (${list.size} kayıt). ⟳ ile tekrar deneyebilirsiniz.", Toast.LENGTH_LONG).show()
+                }
                 if (list.isEmpty()) error("Listede kanal bulunamadı. Bağlantıyı/giriş bilgilerini kontrol edin.")
                 withContext(Dispatchers.IO) {
                     prefs.m3uEpg = M3uParser.epgUrlOfFile(tmp)
@@ -564,25 +570,47 @@ internal fun fetchText(url: String): String {
     }
 }
 
+internal var lastDownloadPartial = false
+
+/**
+ * Büyük listelerde sunucu bağlantıyı yarıda kesebilir. Kalınan yerden devam etmeyi (Range) dener;
+ * sunucu desteklemezse baştan başlar. Hiç tamamlanmazsa büyük bir kısmi indirmeyi kabul eder.
+ */
 internal fun downloadTo(url: String, dest: java.io.File) {
+    lastDownloadPartial = false
+    if (dest.exists()) dest.delete()
     var last: Throwable? = null
-    repeat(2) {
+    for (attempt in 0 until 6) {
+        var offset = if (dest.exists()) dest.length() else 0L
         try {
             val conn = URL(url).openConnection() as HttpURLConnection
             conn.connectTimeout = 20_000
-            conn.readTimeout = 90_000
+            conn.readTimeout = 120_000
             conn.instanceFollowRedirects = true
             conn.setRequestProperty("User-Agent", "VLC/3.0.20 LibVLC/3.0.20")
+            conn.setRequestProperty("Accept-Encoding", if (attempt == 0) "gzip" else "identity")
+            if (attempt > 0 && offset > 0) conn.setRequestProperty("Range", "bytes=$offset-")
             try {
-                if (conn.responseCode !in 200..299) error("Sunucu yanıtı: HTTP ${conn.responseCode}")
-                conn.inputStream.use { i -> dest.outputStream().use { o -> i.copyTo(o) } }
+                val code = conn.responseCode
+                if (code != 200 && code != 206) error("Sunucu yanıtı: HTTP $code")
+                val append = code == 206 && offset > 0
+                if (!append && dest.exists()) dest.delete()
+                conn.inputStream.use { i ->
+                    java.io.FileOutputStream(dest, append).use { o -> i.copyTo(o) }
+                }
                 return
             } finally {
                 conn.disconnect()
             }
         } catch (e: Throwable) {
             last = e
+            if (e is OutOfMemoryError) throw e
         }
+        try { Thread.sleep(1500L * (attempt + 1)) } catch (_: InterruptedException) {}
+    }
+    if (dest.exists() && dest.length() >= 200_000L) {
+        lastDownloadPartial = true
+        return
     }
     throw last ?: IllegalStateException("İndirilemedi")
 }
