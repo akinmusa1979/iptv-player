@@ -116,7 +116,20 @@ fun PlayerScreen(
 ) {
     val ctx = LocalContext.current
     val activity = ctx as Activity
-    val exo = remember { ExoPlayer.Builder(ctx).build() }
+    val exo = remember {
+        val http = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+            .setUserAgent("VLC/3.0.20 LibVLC/3.0.20")
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(30_000)
+        val load = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(20_000, 60_000, 2_500, 5_000)
+            .build()
+        ExoPlayer.Builder(ctx)
+            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(http))
+            .setLoadControl(load)
+            .build()
+    }
     val audio = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
 
     var overlay by remember { mutableStateOf(true) }
@@ -156,10 +169,19 @@ fun PlayerScreen(
         prefs.savePosition(uri, if (duration != C.TIME_UNSET && pos > duration - 15_000) 0L else pos)
     }
 
+    var endedHandled = false
     DisposableEffect(Unit) {
+        var retries = 0
         val listener = object : Player.Listener {
             override fun onPlayerError(e: PlaybackException) {
-                error = e.message ?: "Yayın açılamadı"
+                if (retries < 3) {
+                    // Kısa kopmalarda otomatik yeniden bağlan.
+                    retries++
+                    exo.prepare()
+                    exo.playWhenReady = true
+                } else {
+                    error = e.message ?: "Yayın açılamadı"
+                }
             }
 
             override fun onTracksChanged(t: Tracks) {
@@ -168,7 +190,11 @@ fun PlayerScreen(
 
             override fun onEvents(p: Player, events: Player.Events) {
                 isLive = p.isCurrentMediaItemLive
-                if (p.playbackState == Player.STATE_READY) error = null
+                if (p.playbackState == Player.STATE_READY) { error = null; retries = 0 }
+                if (p.playbackState == Player.STATE_ENDED && !p.isCurrentMediaItemLive && !endedHandled) {
+                    endedHandled = true
+                    onNext()
+                } else if (p.playbackState != Player.STATE_ENDED) endedHandled = false
             }
         }
         exo.addListener(listener)
@@ -418,6 +444,33 @@ fun PlayerScreen(
                         }
                     }
                     Pill("Küçük pencere") { enterPip() }
+                    Pill("Harici oynatıcı") {
+                        try {
+                            val i = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                                .setDataAndType(android.net.Uri.parse(channel.url), "video/*")
+                            ctx.startActivity(android.content.Intent.createChooser(i, "Oynatıcı seç"))
+                        } catch (e: Throwable) {
+                            android.widget.Toast.makeText(ctx, "Uygun oynatıcı bulunamadı", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    Pill("Yayın bilgisi") {
+                        val v = exo.videoFormat
+                        val a = exo.audioFormat
+                        val info = buildString {
+                            if (v != null) {
+                                append("Video: ${v.width}x${v.height}")
+                                if (v.frameRate > 0) append(" ${v.frameRate.toInt()}fps")
+                                if (v.bitrate > 0) append(" ${v.bitrate / 1000} kbps")
+                                v.codecs?.let { append(" $it") }
+                            } else append("Video bilgisi yok")
+                            if (a != null) {
+                                append("\nSes: ${a.sampleMimeType?.substringAfter('/') ?: "?"}")
+                                if (a.channelCount > 0) append(" ${a.channelCount}k")
+                                if (a.sampleRate > 0) append(" ${a.sampleRate} Hz")
+                            }
+                        }
+                        android.widget.Toast.makeText(ctx, info, android.widget.Toast.LENGTH_LONG).show()
+                    }
                 }
             }
         }
