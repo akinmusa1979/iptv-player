@@ -236,10 +236,6 @@ fun App() {
                     reader(tmp)
                     M3uParser.parseFile(tmp)
                 }
-                if (lastDownloadPartial) Toast.makeText(ctx, "Sunucu bağlantıyı kesti, liste eksik indi (${list.size} kayıt). Tekrar güncellemeyi deneyebilirsiniz.", Toast.LENGTH_LONG).show()
-                if (lastDownloadPartial && PlaylistStore.main(ctx).let { it.exists() && it.length() > tmp.length() }) {
-                    error("Sunucu bağlantıyı kesti; eski tam liste korundu. Biraz sonra tekrar deneyin.")
-                }
                 if (list.isEmpty()) error("Listede kanal bulunamadı. Bağlantıyı/giriş bilgilerini kontrol edin.")
                 withContext(Dispatchers.IO) {
                     prefs.m3uEpg = M3uParser.epgUrlOfFile(tmp)
@@ -569,53 +565,25 @@ internal fun fetchText(url: String): String {
     }
 }
 
-internal var lastDownloadPartial = false
-
-/** Büyük listelerde sunucu bağlantıyı yarıda kesebilir: birkaç kez dener, en iyi (en büyük) kısmi indirmeyi de kabul eder. */
 internal fun downloadTo(url: String, dest: java.io.File) {
-    lastDownloadPartial = false
     var last: Throwable? = null
-    var bestLen = 0L
-    val best = java.io.File(dest.parentFile, dest.name + ".best")
-    if (best.exists()) best.delete()
-    for (attempt in 0 until 3) {
-        val part = java.io.File(dest.parentFile, dest.name + ".part")
+    repeat(2) {
         try {
             val conn = URL(url).openConnection() as HttpURLConnection
             conn.connectTimeout = 20_000
-            conn.readTimeout = 120_000
+            conn.readTimeout = 90_000
             conn.instanceFollowRedirects = true
             conn.setRequestProperty("User-Agent", "VLC/3.0.20 LibVLC/3.0.20")
-            conn.setRequestProperty("Accept-Encoding", if (attempt == 1) "identity" else "gzip")
             try {
                 if (conn.responseCode !in 200..299) error("Sunucu yanıtı: HTTP ${conn.responseCode}")
-                try {
-                    conn.inputStream.use { i -> part.outputStream().use { o -> i.copyTo(o) } }
-                    part.copyTo(dest, overwrite = true)
-                    part.delete()
-                    best.delete()
-                    return
-                } catch (e: java.io.IOException) {
-                    last = e
-                    if (part.length() > bestLen) {
-                        bestLen = part.length()
-                        part.copyTo(best, overwrite = true)
-                    }
-                }
+                conn.inputStream.use { i -> dest.outputStream().use { o -> i.copyTo(o) } }
+                return
             } finally {
                 conn.disconnect()
             }
         } catch (e: Throwable) {
             last = e
         }
-        part.delete()
     }
-    if (bestLen >= 200_000L) {
-        best.copyTo(dest, overwrite = true)
-        best.delete()
-        lastDownloadPartial = true
-        return
-    }
-    best.delete()
     throw last ?: IllegalStateException("İndirilemedi")
 }
