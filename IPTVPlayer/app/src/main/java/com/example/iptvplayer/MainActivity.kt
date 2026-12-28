@@ -33,6 +33,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -406,7 +407,11 @@ fun App() {
                 )
             },
             bottomBar = {
-                NavigationBar(containerColor = Ui.card) {
+                NavigationBar(
+                    containerColor = Ui.card,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(32.dp))
+                ) {
                     val items = listOf(
                         "\uD83C\uDFE0" to "Ana",
                         "\uD83D\uDCFA" to "Canlı",
@@ -480,10 +485,14 @@ fun App() {
                     )
                     tab == 2 -> MoviesScreen(
                         movies = lib.movies,
+                        favs = favs,
+                        recents = recents,
                         onFolder = { f, q -> openFolderOrPlay(f, q) }
                     )
                     tab == 3 -> SeriesScreen(
                         shows = lib.shows,
+                        favs = favs,
+                        recents = recents,
                         onOpen = { openShow = it; openSeason = null }
                     )
                     else -> SearchScreen(

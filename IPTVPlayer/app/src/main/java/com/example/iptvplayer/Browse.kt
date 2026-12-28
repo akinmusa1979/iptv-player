@@ -243,19 +243,107 @@ fun LiveScreen(
     }
 }
 
+/** Üstte süzgeç çipleri, altta kategori başına yatay raflar ("Tümünü gör" ile tam liste). */
 @Composable
-fun MoviesScreen(movies: List<Channel>, onFolder: (Folder, List<Channel>) -> Unit) {
-    CategoryTree(movies) { shown ->
-        val folders = remember(shown) { Grouping.fold(shown) }
-        val queue = remember(folders) { folders.map { it.items[0] } }
-        Column(Modifier.fillMaxSize()) {
-            OutlinedButton(
-                onClick = { val f = folders.randomOrNull(); if (f != null) onFolder(f, queue) },
-                modifier = Modifier.padding(start = 16.dp, top = 4.dp)
-            ) { Text("\uD83C\uDFB2 Bana bir film seç") }
+private fun ChipBar(options: List<Pair<String, String>>, selected: String?, onSelect: (String?) -> Unit) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(options) { (key, label) ->
+            FilterChip(
+                selected = selected == key,
+                onClick = { onSelect(if (selected == key) null else key) },
+                label = { Text(label, maxLines = 1) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun RailHeader(title: String, count: Int, onAll: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
+        )
+        Text("  $count", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+        Spacer(Modifier.weight(1f))
+        TextButton(onClick = onAll) { Text("Tümünü gör", color = Ui.accent) }
+    }
+}
+
+@Composable
+fun MoviesScreen(
+    movies: List<Channel>,
+    favs: Set<String>,
+    recents: List<String>,
+    onFolder: (Folder, List<Channel>) -> Unit
+) {
+    var sel by remember { mutableStateOf<String?>(null) }
+    val cats = remember(movies) {
+        val m = LinkedHashMap<String, MutableList<Channel>>()
+        for (c in movies) m.getOrPut(c.group) { mutableListOf() }.add(c)
+        val l = m.entries.map { it.key to it.value as List<Channel> }
+        if (groupAlpha) l.sortedBy { it.first.lowercase() } else l
+    }
+    androidx.activity.compose.BackHandler(enabled = sel != null) { sel = null }
+    val options = remember(cats) {
+        listOf("\u2605fav" to "Favoriler", "\u23F1hist" to "İzleme geçmişi") + cats.map { it.first to it.first }
+    }
+    Column(Modifier.fillMaxSize()) {
+        ChipBar(options, sel) { sel = it }
+        if (movies.isEmpty()) {
+            Text("Listede film bulunamadı.", modifier = Modifier.padding(16.dp))
+            return@Column
+        }
+        val s = sel
+        if (s == null) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+                item {
+                    OutlinedButton(
+                        onClick = {
+                            val l = cats.randomOrNull()?.second
+                            val f = l?.let { Grouping.fold(it.take(300)).randomOrNull() }
+                            if (f != null) onFolder(f, listOf(f.items[0]))
+                        },
+                        modifier = Modifier.padding(start = 16.dp, top = 4.dp)
+                    ) { Text("\uD83C\uDFB2 Bana bir film seç") }
+                }
+                items(cats) { (name, list) ->
+                    val top = remember(list) { Grouping.fold(list.take(40)).take(20) }
+                    val queue = remember(top) { top.map { it.items[0] } }
+                    RailHeader(name, list.size) { sel = name }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(top) { f ->
+                            PosterCard(
+                                f.title, f.logo, modifier = Modifier.width(110.dp),
+                                badge = if (f.items.size > 1) "${f.items.size}" else null
+                            ) { onFolder(f, queue) }
+                        }
+                    }
+                }
+            }
+        } else {
+            val list = remember(sel, movies, favs, recents) {
+                when (s) {
+                    "\u2605fav" -> movies.filter { it.url in favs }
+                    "\u23F1hist" -> recents.mapNotNull { u -> movies.firstOrNull { it.url == u } }
+                    else -> cats.firstOrNull { it.first == s }?.second ?: emptyList()
+                }
+            }
+            val folders = remember(list) { Grouping.fold(list) }
+            val queue = remember(folders) { folders.map { it.items[0] } }
+            if (folders.isEmpty()) Text("Burada henüz bir şey yok.", modifier = Modifier.padding(16.dp))
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(110.dp),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize()
@@ -269,23 +357,74 @@ fun MoviesScreen(movies: List<Channel>, onFolder: (Folder, List<Channel>) -> Uni
 }
 
 @Composable
-fun SeriesScreen(shows: List<Show>, onOpen: (Show) -> Unit) {
+fun SeriesScreen(
+    shows: List<Show>,
+    favs: Set<String>,
+    recents: List<String>,
+    onOpen: (Show) -> Unit
+) {
+    var sel by remember { mutableStateOf<String?>(null) }
+    val cats = remember(shows) {
+        val m = LinkedHashMap<String, MutableList<Show>>()
+        for (s in shows) m.getOrPut(s.episodes.firstOrNull()?.group ?: "Diğer") { mutableListOf() }.add(s)
+        val l = m.entries.map { it.key to it.value as List<Show> }
+        if (groupAlpha) l.sortedBy { it.first.lowercase() } else l
+    }
+    androidx.activity.compose.BackHandler(enabled = sel != null) { sel = null }
+    val options = remember(cats) {
+        listOf("\u2605fav" to "Favoriler", "\u23F1hist" to "İzleme geçmişi", "\u2630all" to "Tüm diziler") +
+            cats.map { it.first to it.first }
+    }
     Column(Modifier.fillMaxSize()) {
+        ChipBar(options, sel) { sel = it }
         if (shows.isEmpty()) {
             Text("Listede dizi bulunamadı.", modifier = Modifier.padding(16.dp))
+            return@Column
         }
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(110.dp),
-            contentPadding = PaddingValues(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            items(shows) { s ->
-                PosterCard(
-                    s.name, s.poster,
-                    badge = if (s.seasons.size > 1) "${s.seasons.size} sezon" else null
-                ) { onOpen(s) }
+        val s = sel
+        if (s == null) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+                items(cats) { (name, list) ->
+                    RailHeader(name, list.size) { sel = name }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(list.take(20)) { sh ->
+                            PosterCard(
+                                sh.name, sh.poster, modifier = Modifier.width(110.dp),
+                                badge = if (sh.seasons.size > 1) "${sh.seasons.size} sezon" else null
+                            ) { onOpen(sh) }
+                        }
+                    }
+                }
+            }
+        } else {
+            val list = remember(sel, shows, favs, recents) {
+                when (s) {
+                    "\u2605fav" -> shows.filter { sh -> sh.episodes.any { it.url in favs } }
+                    "\u23F1hist" -> {
+                        val rs = recents.toHashSet()
+                        shows.filter { sh -> sh.episodes.any { it.url in rs } }
+                    }
+                    "\u2630all" -> shows
+                    else -> cats.firstOrNull { it.first == s }?.second ?: emptyList()
+                }
+            }
+            if (list.isEmpty()) Text("Burada henüz bir şey yok.", modifier = Modifier.padding(16.dp))
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(110.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(list) { sh ->
+                    PosterCard(
+                        sh.name, sh.poster,
+                        badge = if (sh.seasons.size > 1) "${sh.seasons.size} sezon" else null
+                    ) { onOpen(sh) }
+                }
             }
         }
     }
