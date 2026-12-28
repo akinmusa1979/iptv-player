@@ -336,6 +336,7 @@ fun App() {
     // Açılışta kayıtlı listeyi göster, bağlantı varsa arka planda yenile.
     LaunchedEffect(Unit) {
         loading = true
+        prefs.migrateManualRefresh()
         val cached = withContext(Dispatchers.IO) { PlaylistStore.loadCached(ctx) }
         if (cached != null) {
             try {
