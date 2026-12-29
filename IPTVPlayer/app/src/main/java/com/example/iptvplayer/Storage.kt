@@ -59,6 +59,9 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("groupAlpha", true)
         set(v) { sp.edit().putBoolean("groupAlpha", v).apply() }
 
+    fun subOffset(url: String): Long = sp.getLong("suboff_" + url.hashCode(), 0L)
+    fun saveSubOffset(url: String, v: Long) { sp.edit().putLong("suboff_" + url.hashCode(), v).apply() }
+
     var pin: String
         get() = sp.getString("pin", "") ?: ""
         set(v) { sp.edit().putString("pin", v.trim()).apply() }

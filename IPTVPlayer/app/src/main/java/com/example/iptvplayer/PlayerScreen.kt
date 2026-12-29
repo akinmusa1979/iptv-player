@@ -99,6 +99,9 @@ private fun TrackDialog(player: ExoPlayer, tracks: Tracks, type: Int, onDismiss:
     )
 }
 
+/** Altyazı hizalaması için oynatıcının anlık konumu. */
+var playerPositionMs: () -> Long = { 0L }
+
 @Composable
 fun PlayerScreen(
     channel: Channel,
@@ -130,6 +133,7 @@ fun PlayerScreen(
             .setLoadControl(load)
             .build()
     }
+    SideEffect { playerPositionMs = { exo.currentPosition } }
     val audio = remember { ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
 
     var overlay by remember { mutableStateOf(true) }

@@ -106,6 +106,7 @@ fun App() {
     var subtitle by remember { mutableStateOf<Uri?>(null) }
     var subBase by remember { mutableStateOf<File?>(null) }
     var subOffset by remember { mutableStateOf(0L) }
+    var subScale by remember { mutableStateOf(1.0) }
     var subSize by remember { mutableStateOf(prefs.subtitleSize) }
 
     var showSource by remember { mutableStateOf(false) }
@@ -166,17 +167,19 @@ fun App() {
         }
     }
 
-    fun applySub(base: File?, offset: Long) {
+    fun applySub(base: File?, offset: Long, scale: Double = subScale) {
         subBase = base
         subOffset = offset
+        subScale = scale
+        current?.let { if (base != null) prefs.saveSubOffset(it.url, offset) }
         if (base == null) {
             subtitle = null
             return
         }
         scope.launch {
             val uri = withContext(Dispatchers.IO) {
-                val dest = File(ctx.cacheDir, "shift_${offset}_${base.name}")
-                SrtShifter.shift(base, dest, offset)
+                val dest = File(ctx.cacheDir, "shift_${offset}_${scale}_${base.name}")
+                SrtShifter.shift(base, dest, offset, scale)
                 Uri.fromFile(dest)
             }
             subtitle = uri
@@ -188,6 +191,7 @@ fun App() {
         subtitle = null
         subBase = null
         subOffset = 0L
+        subScale = 1.0
         current = ch
         recents = (listOf(ch.url) + recents.filter { it != ch.url }).take(30)
         prefs.recents = recents
@@ -391,9 +395,16 @@ fun App() {
                 prefs = prefs,
                 active = subtitle != null,
                 offsetMs = subOffset,
+                scale = subScale,
+                onScale = { sc -> applySub(subBase, subOffset, sc) },
+                onAlign = {
+                    val first = subBase?.let { SrtShifter.firstCueMs(it) }
+                    if (first == null) Toast.makeText(ctx, "Altyazıda satır bulunamadı", Toast.LENGTH_SHORT).show()
+                    else applySub(subBase, playerPositionMs() - Math.round(first * subScale))
+                },
                 textSize = subSize,
                 onDismiss = { showSubs = false },
-                onPicked = { file -> applySub(file, 0L); showSubs = false },
+                onPicked = { file -> applySub(file, prefs.subOffset(playing.url), 1.0); showSubs = false },
                 onOffset = { delta -> applySub(subBase, subOffset + delta) },
                 onSize = { delta ->
                     subSize = (subSize + delta).coerceIn(0.03f, 0.12f)

@@ -31,6 +31,9 @@ fun SubtitleDialog(
     prefs: Prefs,
     active: Boolean,
     offsetMs: Long,
+    scale: Double,
+    onScale: (Double) -> Unit,
+    onAlign: () -> Unit,
     textSize: Float,
     onDismiss: () -> Unit,
     onPicked: (File) -> Unit,
@@ -147,6 +150,23 @@ fun SubtitleDialog(
                         OutlinedButton(onClick = { onOffset(-500) }, contentPadding = PaddingValues(8.dp)) { Text("-0.5") }
                         OutlinedButton(onClick = { onOffset(500) }, contentPadding = PaddingValues(8.dp)) { Text("+0.5") }
                         OutlinedButton(onClick = { onOffset(1000) }, contentPadding = PaddingValues(8.dp)) { Text("+1") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = { onOffset(-10000) }, contentPadding = PaddingValues(8.dp)) { Text("-10") }
+                        OutlinedButton(onClick = { onOffset(-5000) }, contentPadding = PaddingValues(8.dp)) { Text("-5") }
+                        OutlinedButton(onClick = { onOffset(5000) }, contentPadding = PaddingValues(8.dp)) { Text("+5") }
+                        OutlinedButton(onClick = { onOffset(10000) }, contentPadding = PaddingValues(8.dp)) { Text("+10") }
+                    }
+                    Button(onClick = onAlign, modifier = Modifier.fillMaxWidth()) { Text("İlk konuşmada hizala") }
+                    Text(
+                        "İntro/jenerik varsa: videoyu ilk konuşmanın başladığı ana getirip bu düğmeye basın; altyazının ilk satırı o ana çekilir.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text("Zamanla kayıyorsa (başta uyuyor, sonda kayıyor) kare hızı düzeltmesi:", style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = scale == 1.0, onClick = { onScale(1.0) }, label = { Text("Kapalı") })
+                        FilterChip(selected = scale > 1.0, onClick = { onScale(25.0 / 23.976) }, label = { Text("23.976→25") })
+                        FilterChip(selected = scale < 1.0, onClick = { onScale(23.976 / 25.0) }, label = { Text("25→23.976") })
                     }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),

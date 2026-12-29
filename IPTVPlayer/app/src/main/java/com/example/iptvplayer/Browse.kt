@@ -120,6 +120,12 @@ private val smartDefs = listOf(
     "\uD83C\uDF0D Belgesel" to Regex("belgesel|documentary|discovery|nat geo|national geographic|history|animal")
 )
 
+/** "TR| ...", "[TR] ..." veya "TÜRK..." ile başlayan kategoriler her zaman en üstte. */
+internal fun isTrGroup(g: String): Boolean {
+    val s = g.trimStart('|', '[', '(', ' ').uppercase()
+    return (s.startsWith("TR") && (s.length == 2 || !s[2].isLetterOrDigit())) || s.startsWith("TÜRK") || s.startsWith("TURK")
+}
+
 private data class Cat(val group: String, val prefix: String, val label: String, val count: Int)
 
 private fun buildCats(items: List<Channel>): List<Cat> {
@@ -211,9 +217,11 @@ private fun CategoryTree(items: List<Channel>, smart: Boolean = false, leaf: @Co
         }
     }
     LazyColumn(Modifier.fillMaxSize()) {
+        items(prefixFolders.filter { it.first == "TR" }) { (k, n) -> CatRow(k, n) { prefix = k } }
+        items(direct.filter { isTrGroup(it.group) }) { c -> CatRow(if (c.prefix.isNotEmpty()) "${c.prefix} · ${c.label}" else c.label, c.count) { group = c.group } }
         items(smartRows) { (k, n) -> CatRow(k, n) { prefix = k } }
-        items(prefixFolders) { (k, n) -> CatRow(k, n) { prefix = k } }
-        items(direct) { c -> CatRow(if (c.prefix.isNotEmpty()) "${c.prefix} · ${c.label}" else c.label, c.count) { group = c.group } }
+        items(prefixFolders.filter { it.first != "TR" }) { (k, n) -> CatRow(k, n) { prefix = k } }
+        items(direct.filter { !isTrGroup(it.group) }) { c -> CatRow(if (c.prefix.isNotEmpty()) "${c.prefix} · ${c.label}" else c.label, c.count) { group = c.group } }
     }
 }
 
@@ -288,7 +296,7 @@ fun MoviesScreen(
         val m = LinkedHashMap<String, MutableList<Channel>>()
         for (c in movies) m.getOrPut(c.group) { mutableListOf() }.add(c)
         val l = m.entries.map { it.key to it.value as List<Channel> }
-        if (groupAlpha) l.sortedBy { it.first.lowercase() } else l
+        (if (groupAlpha) l.sortedBy { it.first.lowercase() } else l).sortedBy { if (isTrGroup(it.first)) 0 else 1 }
     }
     androidx.activity.compose.BackHandler(enabled = sel != null) { sel = null }
     val options = remember(cats) {
@@ -368,7 +376,7 @@ fun SeriesScreen(
         val m = LinkedHashMap<String, MutableList<Show>>()
         for (s in shows) m.getOrPut(s.episodes.firstOrNull()?.group ?: "Diğer") { mutableListOf() }.add(s)
         val l = m.entries.map { it.key to it.value as List<Show> }
-        if (groupAlpha) l.sortedBy { it.first.lowercase() } else l
+        (if (groupAlpha) l.sortedBy { it.first.lowercase() } else l).sortedBy { if (isTrGroup(it.first)) 0 else 1 }
     }
     androidx.activity.compose.BackHandler(enabled = sel != null) { sel = null }
     val options = remember(cats) {
