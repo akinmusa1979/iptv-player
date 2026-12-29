@@ -581,7 +581,7 @@ internal fun downloadTo(url: String, dest: java.io.File) {
     lastDownloadPartial = false
     if (dest.exists()) dest.delete()
     var last: Throwable? = null
-    for (attempt in 0 until 6) {
+    for (attempt in 0 until 3) {
         var offset = if (dest.exists()) dest.length() else 0L
         try {
             val conn = URL(url).openConnection() as HttpURLConnection
